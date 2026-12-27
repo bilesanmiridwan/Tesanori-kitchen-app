@@ -1,65 +1,52 @@
 import * as Linking from 'expo-linking'
 import { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
-import { decor, decorLabel, decorPage, DRAWERS, HINGES, liftsFor, PRESETS, presetFinish, SLOTS, slotDecors, type Finish, type Preset, type Slot } from '../core/materials'
+import { Pressable, ScrollView, Text, View } from 'react-native'
+import { decor, decorPage, DRAWERS, HINGES, liftsFor, PRESETS, presetFinish, SLOTS, slotDecors, type Decor, type Finish, type Preset, type Slot } from '../core/materials'
 import type { Market } from '../core/units'
-import { Body, Button, C, Caps, Choice, F, Row, Section, Title } from './kit'
+import { Body, C, Choice, F, Group, Row, styles } from './kit'
 
 interface Props {
   finish: Finish
   onChange: (next: Finish) => void
 }
-const SLOT_KEYS = Object.keys(SLOTS) as Slot[]
-const TILE = { flexGrow: 1, flexBasis: '29%', maxWidth: '32%' } as const
+const SHORT: Record<Slot, string> = { lower: 'Lower', upper: 'Upper', worktop: 'Worktop', splashback: 'Splash' }
 
-/** Ready-made palettes, then every Egger board in the range for each part of the kitchen. */
-export function Boards({ finish, onChange }: Props) {
-  const [slot, setSlot] = useState<Slot>('lower')
-  const options = slotDecors(slot)
-  return (
-    <>
-      <View style={{ gap: 14 }}>
-        <Title size={36} level={2}>Palettes</Title>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
-          {PRESETS.map((p) => <Elevation key={p.key} preset={p} on={p.key === finish.preset} onPress={() => onChange(presetFinish(p.key, finish))} />)}
+/** Egger boards by type. `chosen` marks the one in use. */
+export function Swatches({ options, chosen, onPick }: { options: Decor[]; chosen?: string; onPick: (d: Decor) => void }) {
+  return (['Wood', 'Colour', 'Stone and metal'] as const).map((type) => {
+    const list = options.filter((o) => o.type === type)
+    return list.length ? (
+      <View key={type} style={{ gap: 10 }}>
+        <Text style={[styles.label, { paddingLeft: 4 }]}>{type}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 14 }}>
+          {list.map((o) => {
+            const on = chosen === o.code
+            return (
+              <Pressable key={o.code} accessibilityRole={chosen === undefined ? 'button' : 'radio'} accessibilityLabel={`${o.name}, ${o.code}`} accessibilityState={chosen === undefined ? undefined : { checked: on }} aria-checked={chosen === undefined ? undefined : on} onPress={() => onPick(o)} style={({ pressed }) => ({ width: '31%', gap: 6, opacity: pressed ? 0.75 : 1 })}>
+                <View style={{ borderRadius: 18, borderWidth: 2, borderColor: on ? C.terracotta : 'transparent', padding: 2 }}><View style={{ height: 72, borderRadius: 14, backgroundColor: o.color, borderWidth: 1, borderColor: C.line }} /></View>
+                <Text style={{ fontFamily: on ? F.bold : F.medium, fontSize: 12, lineHeight: 16, color: C.ink, paddingHorizontal: 4 }}>{o.name}</Text>
+              </Pressable>
+            )
+          })}
         </View>
       </View>
-      <Section>
-        <Title size={36} level={2}>Boards</Title>
-        <Body tone="soft">Change any part. Every choice is an Egger board we can order.</Body>
-        <Choice label="Part to change" value={slot} onChange={setSlot} options={SLOT_KEYS.map((s) => ({ value: s, label: SLOTS[s] }))} />
-        <View>
-          <View style={{ height: 96, backgroundColor: decor(finish[slot]).color, borderWidth: 1, borderColor: C.line }} />
-          <View style={{ paddingTop: 10, gap: 2 }}>
-            <Text style={{ fontFamily: F.serif, fontSize: 28, lineHeight: 30, color: C.ink }}>{decor(finish[slot]).name}</Text>
-            <Body tone="soft" size={13}>Egger {decorLabel(finish[slot]).split(' ').slice(0, 2).join(' ')}</Body>
-            <Button small kind="line" label="See it at Egger" hint={`Opens Egger’s page for ${decor(finish[slot]).name}`} onPress={() => Linking.openURL(decorPage(finish[slot]))} />
-          </View>
-        </View>
-        {(['Wood', 'Colour', 'Stone and metal'] as const).map((type) => {
-          const list = options.filter((o) => o.type === type)
-          return list.length ? (
-            <View key={type} style={{ gap: 12 }}>
-              <Caps color={C.soft}>{type}</Caps>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 16 }}>
-                {list.map((o) => {
-                  const on = finish[slot] === o.code
-                  return (
-                    <Pressable key={o.code} accessibilityRole="radio" accessibilityLabel={`${o.name}, ${o.code}`} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => onChange({ ...finish, [slot]: o.code, preset: on ? finish.preset : null })} style={[TILE, { gap: 7 }]}>
-                      <View style={{ borderWidth: 1, borderColor: on ? C.terracotta : 'transparent', padding: 3 }}><View style={{ height: 76, backgroundColor: o.color, borderWidth: 1, borderColor: C.line }} /></View>
-                      <View>
-                        <Text style={{ fontFamily: on ? F.bold : F.medium, fontSize: 13, lineHeight: 17, color: C.ink }}>{o.name}</Text>
-                        <Text style={{ fontFamily: F.sans, fontSize: 12, lineHeight: 18, color: C.soft }}>{o.code}</Text>
-                      </View>
-                    </Pressable>
-                  )
-                })}
-              </View>
-            </View>
-          ) : null
-        })}
-        <Body tone="soft" size={13}>Screens show the average colour only, without grain. Look at a real sample before you decide.</Body>
-      </Section>
+    ) : null
+  })
+}
+
+/** Ready-made palettes to swipe through, then every board for each part of the kitchen. */
+export function Boards({ finish, onChange }: Props) {
+  const [slot, setSlot] = useState<Slot>('lower')
+  const now = decor(finish[slot])
+  return (
+    <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}>
+        {PRESETS.map((p) => <Elevation key={p.key} preset={p} on={p.key === finish.preset} onPress={() => onChange(presetFinish(p.key, finish))} />)}
+      </ScrollView>
+      <Choice label="Part to change" value={slot} onChange={setSlot} options={(Object.keys(SLOTS) as Slot[]).map((s) => ({ value: s, label: SHORT[s] }))} />
+      <Group><Row name={now.name} note={`${SLOTS[slot]}, Egger ${now.code} ST${now.texture}. See it at Egger.`} end="link" onPress={() => Linking.openURL(decorPage(now.code))} /></Group>
+      <Swatches options={slotDecors(slot)} chosen={finish[slot]} onPick={({ code }) => onChange({ ...finish, [slot]: code, preset: finish[slot] === code ? finish.preset : null })} />
+      <Body tone="soft" size={13}>Screens show the average colour only, without grain. Look at a real sample before you decide.</Body>
     </>
   )
 }
@@ -71,17 +58,16 @@ function Elevation({ preset, on, onPress }: { preset: Preset; on: boolean; onPre
     <View style={{ flex, flexDirection: 'row', backgroundColor: color(slot) }}>{[0, 1, 2].map((i) => <View key={i} style={{ flex: 1, borderLeftWidth: i ? 1 : 0, borderColor: 'rgba(24,32,26,0.28)' }} />)}</View>
   )
   return (
-    <Pressable accessibilityRole="radio" accessibilityLabel={`${preset.name}. ${preset.mood}`} accessibilityState={{ checked: on }} aria-checked={on} onPress={onPress} style={({ pressed }) => ({ flexGrow: 1, flexBasis: '45%', maxWidth: '48.5%', gap: 8, opacity: pressed ? 0.8 : 1 })}>
-      <View style={{ borderWidth: 1, borderColor: on ? C.terracotta : 'transparent', padding: 3 }}>
-        <View style={{ height: 148, borderWidth: 1, borderColor: C.line }}>
+    <Pressable accessibilityRole="radio" accessibilityLabel={`${preset.name}. ${preset.mood}`} accessibilityState={{ checked: on }} aria-checked={on} onPress={onPress} style={({ pressed }) => ({ width: 116, gap: 6, opacity: pressed ? 0.8 : 1 })}>
+      <View style={{ borderWidth: 2, borderColor: on ? C.terracotta : 'transparent', borderRadius: 18, padding: 2 }}>
+        <View style={{ height: 104, borderRadius: 14, overflow: 'hidden', borderWidth: 1, borderColor: C.line }}>
           {doors('upper', 5)}
           <View style={{ flex: 3, backgroundColor: color('splashback') }} />
-          <View style={{ height: 6, backgroundColor: color('worktop'), borderTopWidth: 1, borderBottomWidth: 1, borderColor: 'rgba(24,32,26,0.28)' }} />
+          <View style={{ height: 5, backgroundColor: color('worktop'), borderTopWidth: 1, borderBottomWidth: 1, borderColor: 'rgba(24,32,26,0.28)' }} />
           {doors('lower', 6)}
         </View>
       </View>
-      <Text style={{ fontFamily: F.serif, fontSize: 22, lineHeight: 23, textTransform: 'uppercase', color: C.ink }}>{preset.name}</Text>
-      <Body tone="soft" size={13}>{preset.mood}</Body>
+      <Text style={{ fontFamily: on ? F.bold : F.medium, fontSize: 12, lineHeight: 16, color: C.ink, paddingHorizontal: 4 }}>{preset.name}</Text>
     </Pressable>
   )
 }
@@ -91,24 +77,11 @@ export function Fittings({ finish, market, onChange }: Props & { market: Market 
   const push = finish.opening === 'push'
   return (
     <>
-      <View style={{ gap: 8 }}>
-        <Title size={36} level={2}>Opening</Title>
-        <Body tone="soft">Hinges, drawers and lifts are by Blum.</Body>
-        <Choice label="How doors and drawers open" value={finish.opening} onChange={(opening) => onChange({ ...finish, opening })} options={[{ value: 'handles', label: 'Handles' }, { value: 'push', label: 'Push to open' }]} />
-      </View>
-      <View style={{ gap: 14 }}>
-        <Title size={36} level={2}>Drawers</Title>
-        <View>{DRAWERS.map((o) => <Row key={o.key} name={o.name} note={o.note} on={finish.drawers === o.key} onPress={() => onChange({ ...finish, drawers: o.key })} />)}</View>
-      </View>
-      <View style={{ gap: 14 }}>
-        <Title size={36} level={2}>Door hinges</Title>
-        {push ? <Body>Push-to-open doors use CLIP top hinges with Blum TIP-ON. Soft-close hinges would work against it.</Body> : <View>{HINGES.map((o) => <Row key={o.key} name={o.name} note={o.note} on={finish.hinges === o.key} onPress={() => onChange({ ...finish, hinges: o.key })} />)}</View>}
-      </View>
-      <View style={{ gap: 14 }}>
-        <Title size={36} level={2}>Wall cabinets</Title>
-        <View>{liftsFor(market).map((o) => <Row key={o.key} name={o.name} note={o.note} on={finish.lift === o.key} onPress={() => onChange({ ...finish, lift: o.key })} />)}</View>
-        {finish.lift === 'doors' ? null : <Body tone="soft" size={13}>Wall cabinets narrower than {market === 'US' ? '24″' : '600 mm'} keep a hinged door.</Body>}
-      </View>
+      <Choice label="How doors and drawers open" value={finish.opening} onChange={(opening) => onChange({ ...finish, opening })} options={[{ value: 'handles', label: 'Handles' }, { value: 'push', label: 'Push to open' }]} />
+      <Group title="Blum drawers">{DRAWERS.map((o) => <Row key={o.key} name={o.name} note={o.note} on={finish.drawers === o.key} onPress={() => onChange({ ...finish, drawers: o.key })} />)}</Group>
+      {push ? <Body tone="soft" size={14}>Push-to-open doors use Blum CLIP top hinges with TIP-ON. Soft-close hinges would work against it.</Body> : <Group title="Blum door hinges">{HINGES.map((o) => <Row key={o.key} name={o.name} note={o.note} on={finish.hinges === o.key} onPress={() => onChange({ ...finish, hinges: o.key })} />)}</Group>}
+      <Group title="Wall cabinets">{liftsFor(market).map((o) => <Row key={o.key} name={o.name} note={o.note} on={finish.lift === o.key} onPress={() => onChange({ ...finish, lift: o.key })} />)}</Group>
+      {finish.lift === 'doors' ? null : <Body tone="soft" size={13}>Wall cabinets narrower than {market === 'US' ? '24″' : '600 mm'} keep a hinged door.</Body>}
     </>
   )
 }

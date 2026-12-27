@@ -7,7 +7,7 @@ import type { Design } from './core/layout'
 
 /** The studio's published contacts, the same ones tesanori.com uses. */
 export const EMAIL = 'hello@tesanori.com'
-const WHATSAPP = '447458952200'
+export const WHATSAPP = '447458952200'
 
 export type Sent = 'sent' | 'opened' | 'cancelled'
 

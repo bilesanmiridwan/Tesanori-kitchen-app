@@ -1,16 +1,15 @@
 import { useLocalSearchParams } from 'expo-router'
 import { useMemo, useState } from 'react'
-import { Text, useWindowDimensions, View } from 'react-native'
-import { bestTurn, cropped, planDrawing, spaceDrawing, type Drawing } from '../../core/drawing'
+import { View } from 'react-native'
+import { bestTurn, cropped, planDrawing, spaceDrawing } from '../../core/drawing'
 import { checks, worktopLength, type Design } from '../../core/layout'
 import { decorLabel, finishName, materials } from '../../core/materials'
 import { contactErrors, quoteText, schedule, type Contact } from '../../core/quote'
 import { formatLength, formatWidth, MARKETS } from '../../core/units'
 import { sendByEmail, sendByWhatsApp, type Sent } from '../../send'
 import { useStore } from '../../state/store'
-import { Sheet } from '../../ui/Brand'
 import { DrawingView } from '../../ui/DrawingView'
-import { Body, Button, C, Choice, F, Field, Notice, Section, Title } from '../../ui/kit'
+import { Body, Button, C, Choice, Field, Group, Notice, Row } from '../../ui/kit'
 import { Missing, Page } from '../../ui/Screen'
 
 export default function QuoteScreen() {
@@ -21,7 +20,8 @@ export default function QuoteScreen() {
 
 function Quote({ design }: { design: Design }) {
   const { market, room, items } = design
-  const wide = useWindowDimensions().width >= 640
+  const [view, setView] = useState<'plan' | 'space'>('space')
+  const [shown, setShown] = useState<'items' | 'materials' | null>(null)
   const [contact, setContact] = useState<Contact>({ name: '', email: '', phone: '', location: '', project: room.existing.length ? 'Renovation' : 'New kitchen', message: '' })
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -49,64 +49,43 @@ function Quote({ design }: { design: Design }) {
     }
   }
 
+  const list = schedule(design)
   return (
     <Page
-      step="Quote"
-      hero={
-        <View style={{ gap: 26 }}>
-          <Title size={wide ? 84 : 58} light center>Request a quote</Title>
-          <View style={{ flexDirection: wide ? 'row' : 'column', gap: 16 }}>
-            {[[plan, 'Your floor plan'], [space, 'Your kitchen in 3D']].map(([drawing, label]) => (
-              <View key={label as string} style={{ flex: wide ? 1 : undefined, height: 270 }}><Sheet inset={0}><View style={{ flex: 1, padding: 14 }}><DrawingView drawing={drawing as Drawing} label={label as string} /></View></Sheet></View>
-            ))}
+      title="Request a quote"
+      footer={
+        <>
+          {result ? <Notice>{result.text}</Notice> : null}
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button style={{ flex: 1 }} icon="mail" label={busy ? 'Preparing…' : 'Email'} hint="Opens your email app with the request" disabled={busy} onPress={() => send('email')} />
+            <Button style={{ flex: 1 }} kind="line" icon="chat" label="WhatsApp" hint="Opens WhatsApp with the request" disabled={busy} onPress={() => send('whatsapp')} />
           </View>
-        </View>
+        </>
       }
     >
-      <Body>We price your design and reply with a quote in {MARKETS[market].currency === 'Naira' ? 'naira' : 'US dollars'}. A site measure comes before anything is made.</Body>
+      <View style={{ backgroundColor: C.green, borderRadius: 24, padding: 14, gap: 12 }}>
+        <View style={{ height: 250 }}><DrawingView drawing={view === 'plan' ? plan : space} label={view === 'plan' ? 'Your floor plan' : 'Your kitchen in 3D'} /></View>
+        <Choice light label="Picture" value={view} onChange={setView} options={[{ value: 'space', label: '3D' }, { value: 'plan', label: 'Plan' }]} />
+      </View>
       {room.source === 'sample' ? <Notice>This is the sample room, not your kitchen. Scan or measure your own room for a real quote.</Notice> : null}
-      <View style={{ gap: 14 }}>
-        <Title size={40} level={2}>What is included</Title>
-        <View>
-        {items.length ? schedule(design).map((r) => (
-          <Line key={r.name + r.width} name={`${r.name}, ${formatWidth(r.width, market)}`} value={String(r.count)} />
-        )) : <Body tone="soft">No cabinets yet. You can still send the room and ask us to design it.</Body>}
-        </View>
-        <Body tone="soft" size={14}>Worktop run {formatLength(worktopLength(market, items), market)}. {finishName(design.finish)}.</Body>
-        {items.length ? (
-          <View style={{ gap: 14, paddingTop: 16 }}>
-            <Title size={40} level={2}>Materials</Title>
-            <Body tone="soft" size={14}>An estimate before cutting waste.</Body>
-            <View>
-              {needs.boards.map((b) => <Line key={b.use} name={b.use} note={`Egger ${decorLabel(b.code)}`} value={`${b.area.toFixed(1)} m²`} />)}
-              {needs.fittings.map((f) => <Line key={f.name} name={f.name} value={`${f.count}${f.unit}`} />)}
-            </View>
-          </View>
-        ) : null}
-        {mustFix ? <Body tone="clay" size={14}>{mustFix === 1 ? 'One item does' : `${mustFix} items do`} not fit the room. You can send it as it is and we will adjust the layout.</Body> : null}
+      {mustFix ? <Notice>{mustFix === 1 ? 'One item does' : `${mustFix} items do`} not fit the room. You can send it as it is and we will adjust the layout.</Notice> : null}
+      <Group title="Your design">
+        {items.length ? <Row name="Cabinets and appliances" value={String(items.length)} end={shown === 'items' ? 'down' : 'next'} onPress={() => setShown(shown === 'items' ? null : 'items')} /> : <Row name="No cabinets yet" note="You can still send the room and ask us to design it." />}
+        {shown === 'items' ? list.map((r) => <Row key={r.name + r.width} name={r.name} note={formatWidth(r.width, market)} value={String(r.count)} />) : null}
+        {items.length ? <Row name="Materials" value={finishName(design.finish)} end={shown === 'materials' ? 'down' : 'next'} onPress={() => setShown(shown === 'materials' ? null : 'materials')} /> : null}
+        {shown === 'materials' ? needs.boards.map((b) => <Row key={b.use} name={b.use} note={`Egger ${decorLabel(b.code)}`} value={`${b.area.toFixed(1)} m²`} />) : null}
+        {shown === 'materials' ? needs.fittings.map((f) => <Row key={f.name} name={f.name} value={`${f.count}${f.unit}`} />) : null}
+        <Row name="Worktop" value={formatLength(worktopLength(market, items), market)} />
+      </Group>
+      <View style={{ gap: 16 }}>
+        <Choice label="Project" value={contact.project} onChange={(project) => setContact((c) => ({ ...c, project }))} options={[{ value: 'New kitchen', label: 'New kitchen' }, { value: 'Renovation', label: 'Renovation' }]} />
+        <Field label="Name" autoComplete="name" textContentType="name" {...field('name')} />
+        <Field label="Email" autoComplete="email" textContentType="emailAddress" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} {...field('email')} />
+        <Field label="Phone (optional)" autoComplete="tel" textContentType="telephoneNumber" keyboardType="phone-pad" {...field('phone')} />
+        <Field label="City or area of the kitchen" {...field('location')} />
+        <Field label="Anything we should know? (optional)" multiline {...field('message')} />
       </View>
-      <Section><Title size={40} level={2}>Your details</Title></Section>
-      <Choice label="Project" value={contact.project} onChange={(project) => setContact((c) => ({ ...c, project }))} options={[{ value: 'New kitchen', label: 'New kitchen' }, { value: 'Renovation', label: 'Renovation' }]} />
-      <Field label="Name" autoComplete="name" textContentType="name" {...field('name')} />
-      <Field label="Email" autoComplete="email" textContentType="emailAddress" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} {...field('email')} />
-      <Field label="Phone (optional)" autoComplete="tel" textContentType="telephoneNumber" keyboardType="phone-pad" {...field('phone')} />
-      <Field label="City or area of the kitchen" {...field('location')} />
-      <Field label="Anything we should know? (optional)" multiline {...field('message')} />
-      <View style={{ flexDirection: wide ? 'row' : 'column', gap: 10 }}>
-        <Button label={busy ? 'Preparing…' : 'Send by email'} disabled={busy} onPress={() => send('email')} />
-        <Button kind="line" label="Send by WhatsApp" disabled={busy} onPress={() => send('whatsapp')} />
-      </View>
-      {result ? <Notice>{result.text}</Notice> : null}
-      <Body tone="soft" size={13}>Your details and design go to TESANORI Studios only when you press send in your email app or WhatsApp.</Body>
+      <Body tone="soft" size={13}>We reply with a price in {MARKETS[market].currency === 'Naira' ? 'naira' : 'US dollars'}. Material amounts are estimates before cutting waste, and a site measure comes before anything is made. Your details go to TESANORI Studios only when you press send in your email app or WhatsApp.</Body>
     </Page>
-  )
-}
-
-function Line({ name, note, value }: { name: string; note?: string; value: string }) {
-  return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 16, paddingVertical: 11, borderTopWidth: 1, borderColor: C.line }}>
-      <View style={{ flex: 1 }}><Body>{name}</Body>{note ? <Body tone="soft" size={13}>{note}</Body> : null}</View>
-      <Text style={{ fontFamily: F.serif, fontSize: 24, lineHeight: 26, color: C.ink }}>{value}</Text>
-    </View>
   )
 }

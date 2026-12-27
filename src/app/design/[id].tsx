@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { catalogue, type ItemKind } from '../../core/catalog'
 import { bestTurn, itemDrawing, type Scene } from '../../core/drawing'
@@ -9,17 +9,16 @@ import { wallName } from '../../core/room'
 import { formatLength, formatWidth } from '../../core/units'
 import { canTapeOut, showInRoom } from '../../scanner'
 import { useHistory, useStore } from '../../state/store'
-import { Sheet } from '../../ui/Brand'
 import { PlanCanvas, SpaceCanvas } from '../../ui/Canvas'
 import { DrawingView } from '../../ui/DrawingView'
-import { Body, Button, C, Chip, Choice, F, LengthField, Notice, Section, styles, Title } from '../../ui/kit'
+import { Body, Button, C, Chip, Choice, F, Group, IconButton, LengthField, Notice, Row, styles, Title } from '../../ui/kit'
 import { Boards, Fittings } from '../../ui/Finishes'
-import { Missing, Workspace } from '../../ui/Screen'
+import { Missing, Workspace, type Tool } from '../../ui/Screen'
 
 type Tab = 'cabinets' | 'colours' | 'fittings' | 'check'
 const KINDS: ItemKind[] = ['base', 'drawers', 'sink', 'hob', 'dishwasher', 'wall', 'hood', 'larder', 'fridge', 'island']
 
-const SIDES: Record<Side, string> = { left: 'Space to the left', right: 'Space to the right', front: 'Space in front', back: 'Space behind' }
+const SIDES: Record<Side, string> = { left: 'Space left', right: 'Space right', front: 'Space in front', back: 'Space behind' }
 
 export default function DesignScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -36,22 +35,18 @@ function Editor({ design }: { design: Design }) {
   const [selected, setSelected] = useState<string | null>(null)
   const [wall, setWall] = useState<number | null>(null)
   const [tab, setTab] = useState<Tab>('cabinets')
-  const [focus, setFocus] = useState('')
   const [message, setMessage] = useState<string>()
   const [view, setView] = useState(() => ({ turn: bestTurn(design), tilt: 32 }))
   const scene = useMemo<Scene>(() => ({ room, items, market, finish, selected, selectedWall: mode === 'plan' ? wall : null }), [room, items, market, finish, selected, wall, mode])
   const advice = useMemo(() => checks(room, market, items), [room, market, items])
   const item = items.find((i) => i.id === selected)
 
-  /** Tapping a cabinet on the plan brings its settings to the top. */
+  /** Tapping a cabinet on the plan opens its own settings in place of the tool. */
   const pick = (id: string | null) => {
     setSelected(id)
     setMessage(undefined)
-    if (id) {
-      setTab('cabinets')
-      setFocus(id)
-    }
   }
+  const clear = useCallback(() => setMessage(undefined), [])
   const commit = (next: Item[]) => {
     setMessage(undefined)
     history.commit(next)
@@ -89,46 +84,48 @@ function Editor({ design }: { design: Design }) {
     }
   }
 
+  const tools: Tool<Tab>[] = [
+    { key: 'cabinets', label: 'Cabinets', icon: 'cabinets' },
+    { key: 'colours', label: 'Colours', icon: 'colours' },
+    { key: 'fittings', label: 'Fittings', icon: 'fittings' },
+    { key: 'check', label: 'Check', icon: 'check', badge: advice.length },
+  ]
   return (
     <Workspace
-      step="Design"
-      canvas={
-        <View style={{ flex: 1 }}>
-          <Sheet inset={6}>
-            {mode === 'plan'
-              ? <PlanCanvas scene={scene} onSelect={pick} onSelectWall={setWall} onMove={replace} />
-              : <SpaceCanvas scene={scene} view={view} onView={setView} />}
-          </Sheet>
-          <View style={{ paddingHorizontal: 18, paddingBottom: 6, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <Choice light label="View" value={mode} onChange={setMode} options={[{ value: 'plan', label: 'Plan' }, { value: 'space', label: '3D' }]} />
-            <View style={{ flexDirection: 'row', gap: 18 }}>
-              {mode === 'space' ? <Button small kind="lineLight" label="Turn" hint="Turns the room a quarter" onPress={() => setView((v) => ({ ...v, turn: v.turn + 90 }))} /> : null}
-              <Button small kind="lineLight" label="Undo" disabled={!history.canUndo} onPress={history.undo} />
-              <Button small kind="lineLight" label="Redo" disabled={!history.canRedo} onPress={history.redo} />
-            </View>
+      title={design.name}
+      onBack={() => router.dismissTo('/')}
+      next={{ label: 'Quote', onPress: () => router.push({ pathname: '/quote/[id]', params: { id: design.id } }) }}
+      canvas={mode === 'plan' ? <PlanCanvas scene={scene} onSelect={pick} onSelectWall={setWall} onMove={replace} /> : <SpaceCanvas scene={scene} view={view} onView={setView} />}
+      floating={
+        <>
+          <View style={{ width: 132 }}><Choice light label="View" value={mode} onChange={setMode} options={[{ value: 'plan', label: 'Plan' }, { value: 'space', label: '3D' }]} /></View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {mode === 'space' ? <IconButton light icon="turn" label="Turn" hint="Turns the room a quarter" onPress={() => setView((v) => ({ ...v, turn: v.turn + 90 }))} /> : null}
+            <IconButton light icon="undo" label="Undo" disabled={!history.canUndo} onPress={history.undo} />
+            <IconButton light icon="redo" label="Redo" disabled={!history.canRedo} onPress={history.redo} />
           </View>
-        </View>
+        </>
       }
-      panel={`${tab} ${focus}`}
-      tabs={<Choice<Tab> label="What to change" value={tab} onChange={setTab} options={[{ value: 'cabinets', label: 'Cabinets' }, { value: 'colours', label: 'Colours' }, { value: 'fittings', label: 'Fittings' }, { value: 'check', label: advice.length ? `Check ${advice.length}` : 'Check' }]} />}
-      footer={
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button kind="line" label="Edit room" onPress={() => router.dismissTo({ pathname: '/room/[id]', params: { id: design.id } })} />
-          <Button style={{ flex: 1 }} label="Request a quote" onPress={() => router.push({ pathname: '/quote/[id]', params: { id: design.id } })} />
-        </View>
-      }
+      message={message}
+      onMessageDone={clear}
+      tools={tools}
+      tool={item ? undefined : tab}
+      onTool={(next) => { setSelected(null); setTab(next) }}
+      panel={item ? item.id : tab}
     >
-      {message ? <Notice>{message}</Notice> : null}
-
-      {tab === 'cabinets' && item ? (
-        <View style={{ gap: 14 }}>
-          <View style={[styles.row, { justifyContent: 'space-between' }]}>
-            <Title size={36} level={2}>{spec[item.kind].name}</Title>
-            <Button small kind="line" label="Done" onPress={() => setSelected(null)} />
+      {item ? (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Title level={2}>{spec[item.kind].name}</Title>
+              <Body tone="soft" size={13}>{item.wall === null ? 'Freestanding' : wallName(item.wall)}, {formatWidth(spec[item.kind].depth, market)} deep</Body>
+            </View>
+            {item.wall === null ? <IconButton icon="turn" label="Turn" onPress={() => attempt({ ...item, turned: !item.turned })} /> : null}
+            <IconButton icon="copy" label="Duplicate" onPress={() => duplicate(item)} />
+            <IconButton icon="trash" label="Remove" onPress={() => { commit(items.filter((i) => i.id !== item.id)); setSelected(null) }} />
+            <IconButton icon="close" label="Done" onPress={() => setSelected(null)} />
           </View>
-          <Body tone="soft" size={14}>{item.wall === null ? 'Freestanding' : `${wallName(item.wall)}, ${formatLength(item.offset, market)} from its start`}. {formatWidth(spec[item.kind].depth, market)} deep.</Body>
-          <Text style={styles.label}>Width</Text>
-          <View style={styles.row}>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Width" style={styles.row}>
             {[...spec[item.kind].widths].sort((a, b) => a - b).map((w) => (
               <Chip key={w} label={formatWidth(w, market)} on={w === item.width} onPress={() => w !== item.width && attempt({ ...item, width: w })} />
             ))}
@@ -138,39 +135,27 @@ function Editor({ design }: { design: Design }) {
               <LengthField key={item.id + g.side} label={SIDES[g.side]} value={g.size} market={market} allowZero style={{ flexGrow: 1, flexBasis: 130 }} onChange={(size) => space(item, g.side, size)} />
             ))}
           </View>
-          <View style={styles.row}>
-            {item.wall === null ? <Button small kind="line" label="Turn" onPress={() => attempt({ ...item, turned: !item.turned })} /> : null}
-            <Button small kind="line" label="Duplicate" onPress={() => duplicate(item)} />
-            <Button small kind="line" label="Remove" onPress={() => { commit(items.filter((i) => i.id !== item.id)); setSelected(null) }} />
-          </View>
-        </View>
-      ) : null}
-
-      {tab === 'cabinets' ? (
-        <>
-          <View style={{ gap: 14 }}>
-            <Title size={36} level={2}>Add to the kitchen</Title>
-            <Body tone="soft">{wall === null ? 'Tap a wall on the plan to choose where the next cabinet goes. Drag any cabinet to move it, or tap it to set exact spacing.' : `New cabinets go on ${wallName(wall)} when there is space.`}</Body>
-            <Catalogue market={market} finish={finish} onAdd={add} />
-          </View>
-          <Section style={{ gap: 6 }}>
-            <Title size={36} level={2}>Start over</Title>
-            <Body tone="soft">Let the app arrange the cabinets for this room, or clear the plan. You can undo both.</Body>
-            <View style={styles.row}>
-              <Button small kind="line" label="Suggest a layout" onPress={() => { commit(suggest(room, market)); setSelected(null) }} />
-              {items.length ? <Button small kind="line" label="Clear all" onPress={() => { commit([]); setSelected(null) }} /> : null}
-            </View>
-          </Section>
         </>
       ) : null}
-      {tab === 'colours' ? <Boards finish={finish} onChange={(next) => update(design.id, { finish: next })} /> : null}
-      {tab === 'fittings' ? <Fittings finish={finish} market={market} onChange={(next) => update(design.id, { finish: next })} /> : null}
-      {tab === 'check' ? (
-        <View style={{ gap: 16 }}>
-          <Title size={36} level={2}>Layout check</Title>
-          {advice.length ? advice.map((c) => <View key={c.text} style={{ borderTopWidth: 1, borderColor: C.line, paddingTop: 12 }}><Body tone={c.level === 'fix' ? 'clay' : 'ink'}>{c.text}</Body></View>) : <Body>Walkways, door swings and the distance between sink, hob and fridge all look good.</Body>}
-          {canTapeOut() && items.length ? <Button label="See it in my room" hint="Shows the kitchen at full size through the camera" onPress={inRoom} /> : null}
-        </View>
+
+      {!item && tab === 'cabinets' ? (
+        <>
+          <Body tone="soft" size={14}>{wall === null ? 'Tap a cabinet to add it. Tap a wall on the plan first to choose where it goes.' : `New cabinets go on ${wallName(wall)} when there is space.`}</Body>
+          <Catalogue market={market} finish={finish} onAdd={add} />
+          <Group>
+            <Row icon="wand" name="Suggest a layout" note="Arranges the cabinets for this room." onPress={() => commit(suggest(room, market))} />
+            <Row icon="walls" name="Edit the room" note="Walls, doors and windows." onPress={() => router.dismissTo({ pathname: '/room/[id]', params: { id: design.id } })} />
+            {items.length ? <Row icon="trash" name="Clear all cabinets" onPress={() => commit([])} /> : null}
+          </Group>
+        </>
+      ) : null}
+      {!item && tab === 'colours' ? <Boards finish={finish} onChange={(next) => update(design.id, { finish: next })} /> : null}
+      {!item && tab === 'fittings' ? <Fittings finish={finish} market={market} onChange={(next) => update(design.id, { finish: next })} /> : null}
+      {!item && tab === 'check' ? (
+        <>
+          {advice.length ? <Group title="Worth a look">{advice.map((c) => <Row key={c.text} name={c.level === 'fix' ? 'Needs fixing' : 'Suggestion'} note={c.text} />)}</Group> : <Notice>Walkways, door swings and the distance between sink, hob and fridge all look good.</Notice>}
+          {canTapeOut() && items.length ? <Button icon="camera" label="See it in my room" hint="Shows the kitchen at full size through the camera" onPress={inRoom} /> : null}
+        </>
       ) : null}
     </Workspace>
   )
@@ -182,9 +167,9 @@ function Catalogue({ market, finish, onAdd }: { market: Design['market']; finish
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
       {pictures.map(({ kind, name, drawing }) => (
-        <Pressable key={kind} accessibilityRole="button" accessibilityLabel={`Add ${name.toLowerCase()}`} onPress={() => onAdd(kind)} style={({ pressed }) => ({ flexGrow: 1, flexBasis: '29%', maxWidth: '32%', gap: 8, opacity: pressed ? 0.7 : 1 })}>
-          <View style={{ height: 104, padding: 14, backgroundColor: C.stone }}><DrawingView drawing={drawing} label="" /></View>
-          <Text style={{ fontFamily: F.medium, fontSize: 13, lineHeight: 17, color: C.ink }}>{name}</Text>
+        <Pressable key={kind} accessibilityRole="button" accessibilityLabel={`Add ${name.toLowerCase()}`} onPress={() => onAdd(kind)} style={({ pressed }) => ({ flexGrow: 1, flexBasis: '29%', maxWidth: '32%', gap: 6, opacity: pressed ? 0.7 : 1 })}>
+          <View style={{ height: 88, padding: 12, borderRadius: 16, backgroundColor: C.white }}><DrawingView drawing={drawing} label="" /></View>
+          <Text style={{ fontFamily: F.medium, fontSize: 12, lineHeight: 16, color: C.ink, textAlign: 'center' }}>{name}</Text>
         </Pressable>
       ))}
     </View>

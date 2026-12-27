@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AccessibilityInfo, Animated, Easing, Image, Platform, Text, View } from 'react-native'
-import Svg, { G, Path, Rect, Text as SvgText } from 'react-native-svg'
+import Svg, { Text as SvgText } from 'react-native-svg'
 import { lineArt, type Drawing } from '../core/drawing'
 import { DrawingView } from './DrawingView'
 import { C, F } from './kit'
@@ -57,31 +57,6 @@ export function Seal({ size = 64, color = C.ink }: { size?: number; color?: stri
 
 export function Mark({ width }: { width: number }) {
   return <Image source={require('../../assets/mark.webp')} accessible={false} alt="" style={{ width, height: (width * 424) / 452 }} />
-}
-
-/** Four gables round one centre: the ornament from the website. */
-export function Emblem({ size = 30, color = C.terracotta }: { size?: number; color?: string }) {
-  return (
-    <Svg width={size} height={size} viewBox="-15 -15 30 30">
-      <G fill="none" stroke={color} strokeWidth={1.05} strokeLinejoin="round">
-        {[0, 90, 180, 270].map((a) => <Path key={a} d="M-3.2 -3.4 V-9.6 L0 -13.4 L3.2 -9.6 V-3.4" transform={`rotate(${a})`} />)}
-        {[45, 135, 225, 315].map((a) => <Path key={a} d="M0 -4.6 V-8.2" transform={`rotate(${a})`} />)}
-        <Rect x={-1.6} y={-1.6} width={3.2} height={3.2} transform="rotate(45)" />
-      </G>
-    </Svg>
-  )
-}
-
-/** A drawing sheet: two corner marks round whatever is on it. */
-export function Sheet({ children, color = C.paper, inset = 12 }: { children: ReactNode; color?: string; inset?: number }) {
-  const corner = { position: 'absolute', width: 18, height: 18, borderColor: color, pointerEvents: 'none' } as const
-  return (
-    <View style={{ flex: 1 }}>
-      {children}
-      <View style={[corner, { top: inset, left: inset, borderTopWidth: 1, borderLeftWidth: 1 }]} />
-      <View style={[corner, { bottom: inset, right: inset, borderBottomWidth: 1, borderRightWidth: 1 }]} />
-    </View>
-  )
 }
 
 /** “From line to light”: colour rises over the line drawing behind a single rule. */
