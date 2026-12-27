@@ -1,0 +1,304 @@
+import { catalogue, PALETTES, type Palette } from './catalog'
+import { footprint, problem, type Item } from './layout'
+import { bounds, wallName, walls, type Point, type Room } from './room'
+import { formatLength, type Market } from './units'
+
+/** Shapes the app draws with react-native-svg and the quote PDF prints as plain SVG. */
+export type Shape =
+  | { t: 'poly'; pts: Point[]; fill?: string; stroke?: string; sw?: number; dash?: string; open?: boolean; opacity?: number }
+  | { t: 'text'; x: number; y: number; size: number; text: string; fill: string; rotate?: number; bold?: boolean }
+export interface Drawing {
+  shapes: Shape[]
+  box: { x: number; y: number; width: number; height: number }
+}
+export interface Scene {
+  room: Room
+  items: Item[]
+  market: Market
+  palette: string
+  selected?: string | null
+  selectedWall?: number | null
+}
+
+const INK = '#1c2a1d'
+const SOFT = '#5d675d'
+const CLAY = '#c66b45'
+const SAND = '#e6b896'
+const MIST = '#c9cfc4'
+
+export const paletteOf = (key: string): Palette => PALETTES.find((p) => p.key === key) ?? PALETTES[0]!
+
+/** Scaled plan. All coordinates are room millimetres, so a touch maps straight back to the room. */
+export function planDrawing(scene: Scene, options: { existing?: boolean; labels?: boolean } = {}): Drawing {
+  const { room, items, market } = scene
+  const { width, depth } = bounds(room.corners)
+  const unit = Math.max(width, depth) / 100
+  const shapes: Shape[] = [{ t: 'poly', pts: room.corners, fill: '#fbfaf6' }]
+  const spec = catalogue(market)
+  const palette = paletteOf(scene.palette)
+
+  const sides = walls(room)
+  for (const w of sides) {
+    const at = (s: number, t: number): Point => ({ x: w.a.x + w.d.x * s + w.n.x * t, y: w.a.y + w.d.y * s + w.n.y * t })
+    const on = scene.selectedWall === w.index
+    const thick = 100
+    // Wall ends run on to close outside corners; at an inside corner they already overlap.
+    const turnsOut = (a: Point, b: Point) => a.x * b.y - a.y * b.x > 0
+    const lead = turnsOut(sides[(w.index + sides.length - 1) % sides.length]!.d, w.d) ? thick : 0
+    const tail = turnsOut(w.d, sides[(w.index + 1) % sides.length]!.d) ? thick : 0
+    if (w.open) shapes.push({ t: 'poly', pts: [at(0, 0), at(w.length, 0)], open: true, stroke: SOFT, sw: unit * 0.6, dash: `${unit * 2} ${unit * 1.5}` })
+    else {
+      let from = -lead
+      const holes = room.openings.filter((o) => o.wall === w.index).sort((a, b) => a.offset - b.offset)
+      const solid = (a: number, b: number) => b > a && shapes.push({ t: 'poly', pts: [at(a, -thick), at(b, -thick), at(b, 0), at(a, 0)], fill: on ? CLAY : INK })
+      for (const o of holes) {
+        solid(from, o.offset)
+        from = o.offset + o.width
+        if (o.kind === 'window') {
+          shapes.push({ t: 'poly', pts: [at(o.offset, -thick), at(from, -thick), at(from, 0), at(o.offset, 0)], fill: '#fff', stroke: INK, sw: unit * 0.25 })
+          shapes.push({ t: 'poly', pts: [at(o.offset, -thick / 2), at(from, -thick / 2)], open: true, stroke: INK, sw: unit * 0.25 })
+        }
+        if (o.kind === 'door') {
+          const arc = Array.from({ length: 13 }, (_, i) => (i / 12) * (Math.PI / 2)).map((a) => at(o.offset + Math.cos(a) * o.width, Math.sin(a) * o.width))
+          shapes.push({ t: 'poly', pts: [at(o.offset, 0), ...arc.reverse()], open: true, stroke: SOFT, sw: unit * 0.25 })
+        }
+      }
+      solid(from, w.length + tail)
+    }
+    if (options.labels !== false) {
+      const p = at(w.length / 2, -thick - unit * 4.5)
+      let angle = (Math.atan2(w.d.y, w.d.x) * 180) / Math.PI
+      if (angle > 90.5 || angle < -89.5) angle += 180
+      shapes.push({ t: 'text', ...p, size: unit * 3.3, text: `${wallName(w.index).slice(5)}  ${formatLength(w.length, market)}`, fill: on ? CLAY : INK, rotate: angle, bold: on })
+    }
+  }
+  if (options.existing) for (const e of room.existing) {
+    const a = (e.angle * Math.PI) / 180
+    const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) => ({ x: e.x + (Math.cos(a) * s! * e.width - Math.sin(a) * t! * e.depth) / 2, y: e.y + (Math.sin(a) * s! * e.width + Math.cos(a) * t! * e.depth) / 2 }))
+    shapes.push({ t: 'poly', pts, stroke: SOFT, sw: unit * 0.3, dash: `${unit} ${unit * 0.8}` })
+    shapes.push({ t: 'text', x: e.x, y: e.y, size: unit * 2.4, text: e.kind, fill: SOFT })
+  }
+  const order = [...items].sort((a, b) => spec[a.kind].z - spec[b.kind].z || Number(a.id === scene.selected) - Number(b.id === scene.selected))
+  for (const item of order) {
+    const f = footprint(room, market, item)
+    const chosen = item.id === scene.selected
+    const wrong = problem(room, market, item, items) !== null
+    const upper = f.spec.group === 'Wall'
+    const at = (s: number, t: number): Point => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
+    shapes.push({
+      t: 'poly', pts: f.corners,
+      fill: wrong ? '#f3c9b8' : chosen ? SAND : upper ? undefined : f.spec.worktop ? palette.worktop.color : MIST,
+      stroke: wrong ? CLAY : chosen ? INK : upper ? SOFT : INK, sw: unit * (chosen ? 0.7 : 0.35), dash: upper && !chosen ? `${unit} ${unit * 0.8}` : undefined,
+    })
+    if (upper) continue
+    const line = (pts: Point[], open = false) => shapes.push({ t: 'poly', pts, open, stroke: INK, sw: unit * 0.3, fill: open ? undefined : '#fff' })
+    if (item.kind === 'sink') line([at(item.width * 0.18, 110), at(item.width * 0.82, 110), at(item.width * 0.82, 480), at(item.width * 0.18, 480)])
+    if (item.kind === 'hob') for (const [s, t] of [[0.28, 170], [0.72, 170], [0.28, 420], [0.72, 420]] as const) line(ring(at(item.width * s, t), 80))
+    if (!['base', 'drawers', 'sink', 'hob'].includes(item.kind)) shapes.push({ t: 'text', ...f.centre, size: unit * 2.4, text: f.spec.short, fill: INK })
+  }
+  const pad = options.labels === false ? unit * 4 : unit * 10
+  return { shapes, box: { x: -pad, y: -pad, width: width + pad * 2, height: depth + pad * 2 } }
+}
+
+const ring = (c: Point, r: number) => Array.from({ length: 16 }, (_, i) => ({ x: c.x + Math.cos((i * Math.PI) / 8) * r, y: c.y + Math.sin((i * Math.PI) / 8) * r }))
+
+interface Solid {
+  plan: Point[]
+  z0: number
+  z1: number
+  draw: () => void
+}
+
+/**
+ * Axonometric view. Walls facing away from the viewer are left out, so the kitchen is always visible.
+ * `turn` rotates the room and `tilt` raises the eye, both in degrees.
+ */
+export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing {
+  const { room, items, market } = scene
+  const palette = paletteOf(scene.palette)
+  const a = (turn * Math.PI) / 180
+  const e = (tilt * Math.PI) / 180
+  const [ca, sa, ce, se] = [Math.cos(a), Math.sin(a), Math.cos(e), Math.sin(e)]
+  const toViewer = { x: sa, y: ca }
+  const project = (p: Point, z: number): Point => ({ x: p.x * ca - p.y * sa, y: (p.x * sa + p.y * ca) * se - z * ce })
+  const facing = (n: Point) => n.x * toViewer.x + n.y * toViewer.y
+  const shapes: Shape[] = []
+  const face = (pts: [Point, number][], fill: string, stroke = INK, sw = 5) => shapes.push({ t: 'poly', pts: pts.map(([p, z]) => project(p, z)), fill, stroke, sw })
+  const solids: Solid[] = []
+  const spec = catalogue(market)
+
+  for (const w of walls(room)) {
+    if (w.open || facing(w.n) <= 0.02) continue
+    const at = (s: number, t = 0): Point => ({ x: w.a.x + w.d.x * s + w.n.x * t, y: w.a.y + w.d.y * s + w.n.y * t })
+    const quad = (s0: number, s1: number, z0: number, z1: number, fill: string, stroke = SOFT) => face([[at(s0), z0], [at(s1), z0], [at(s1), z1], [at(s0), z1]], fill, stroke, 4)
+    solids.push({
+      plan: [at(0, -20), at(w.length, -20), at(w.length), at(0)], z0: 0, z1: room.height,
+      draw: () => {
+        quad(0, w.length, 0, room.height, shade('#ece7dc', 0.93 + 0.07 * Math.abs(w.d.x)))
+        for (const i of items) if (i.wall === w.index && spec[i.kind].worktop) quad(i.offset, i.offset + i.width, spec.base.height, spec.wall.z, palette.splashback.color, palette.splashback.color)
+        for (const o of room.openings) if (o.wall === w.index) {
+          quad(o.offset, o.offset + o.width, o.sill, o.sill + o.height, o.kind === 'window' ? '#dfe8e6' : o.kind === 'door' ? '#d8cfbd' : '#fbfaf6', INK)
+          if (o.kind === 'window') quad(o.offset + o.width / 2, o.offset + o.width / 2, o.sill, o.sill + o.height, '#fff', INK)
+        }
+      },
+    })
+  }
+
+  for (const item of items) {
+    const f = footprint(room, market, item)
+    const chosen = item.id === scene.selected
+    const at = (s: number, t: number): Point => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
+    const { z, height } = f.spec
+    const top = z + height
+    const slab = f.spec.worktop ? 40 : 0
+    const steel = '#b9bcb6'
+    const body = { fridge: steel, hood: steel, dishwasher: palette.cabinet.color, hob: market === 'US' ? steel : palette.cabinet.color, wall: palette.upper.color, larder: palette.upper.color }[item.kind as string] ?? palette.cabinet.color
+    const line = chosen ? CLAY : contrast(body)
+    const sw = chosen ? 14 : 5
+    solids.push({
+      plan: f.corners, z0: z, z1: top,
+      draw: () => {
+        const sides: [Point, [number, number], [number, number], number, boolean][] = [
+          [f.v, [0, f.depth], [f.width, f.depth], 1, true],
+          [{ x: -f.v.x, y: -f.v.y }, [0, 0], [f.width, 0], 0.9, false],
+          [f.u, [f.width, 0], [f.width, f.depth], 0.86, false],
+          [{ x: -f.u.x, y: -f.u.y }, [0, 0], [0, f.depth], 0.82, false],
+        ]
+        for (const [n, p, q, light, front] of sides) {
+          if (facing(n) <= 0.01) continue
+          const [A, B] = [at(...p), at(...q)]
+          face([[A, z], [B, z], [B, top - slab], [A, top - slab]], shade(body, light), line, sw)
+          if (slab) face([[A, top - slab], [B, top - slab], [B, top], [A, top]], shade(palette.worktop.color, light), line, sw)
+          if (front) fronts(item, f.width, z, top - slab, (s, h) => project(at(s, f.depth), h), line)
+        }
+        face([[at(0, 0), top], [at(f.width, 0), top], [at(f.width, f.depth), top], [at(0, f.depth), top]], slab ? palette.worktop.color : shade(body, 1.06), line, sw)
+        const flat = (pts: Point[], fill: string) => shapes.push({ t: 'poly', pts: pts.map((p) => project(p, top)), fill, stroke: INK, sw: 4 })
+        if (item.kind === 'sink') flat([at(f.width * 0.18, 110), at(f.width * 0.82, 110), at(f.width * 0.82, 480), at(f.width * 0.18, 480)], '#9fa49d')
+        if (item.kind === 'hob') {
+          flat([at(f.width * 0.06, 60), at(f.width * 0.94, 60), at(f.width * 0.94, 540), at(f.width * 0.06, 540)], '#262b27')
+          for (const [s, t] of [[0.28, 180], [0.72, 180], [0.28, 420], [0.72, 420]] as const) shapes.push({ t: 'poly', pts: ring(at(f.width * s, t), 75).map((p) => project(p, top)), stroke: '#9fa49d', sw: 6 })
+        }
+      },
+    })
+  }
+
+  function fronts(item: Item, width: number, z0: number, z1: number, at: (s: number, h: number) => Point, line: string) {
+    const stroke = (pts: Point[], color = line, sw = 5) => shapes.push({ t: 'poly', pts, open: true, stroke: color, sw })
+    const plinth = item.kind === 'hood' || item.kind === 'wall' ? z0 : z0 + 100
+    if (plinth !== z0) stroke([at(0, plinth), at(width, plinth)])
+    const handle = palette.hardware.color
+    const pull = (s0: number, s1: number, h0: number, h1: number) => stroke([at(s0, h0), at(s1, h1)], handle, 16)
+    if (item.kind === 'drawers') {
+      for (const part of [0.4, 0.72]) stroke([at(0, plinth + (z1 - plinth) * part), at(width, plinth + (z1 - plinth) * part)])
+      for (const part of [0.34, 0.66, 0.93]) pull(width * 0.38, width * 0.62, plinth + (z1 - plinth) * part, plinth + (z1 - plinth) * part)
+    } else if (item.kind === 'fridge') {
+      const split = z0 + (z1 - z0) * 0.38
+      stroke([at(0, split), at(width, split)])
+      pull(width * 0.1, width * 0.1, split + 80, split + 480)
+      pull(width * 0.1, width * 0.1, split - 380, split - 80)
+    } else if (item.kind === 'hob') {
+      const lip = z1 - 130
+      stroke([at(0, lip), at(width, lip)])
+      shapes.push({ t: 'poly', pts: [at(width * 0.12, plinth + 110), at(width * 0.88, plinth + 110), at(width * 0.88, lip - 110), at(width * 0.12, lip - 110)], fill: '#2a2f2b', stroke: line, sw: 4 })
+      pull(width * 0.15, width * 0.85, lip - 55, lip - 55)
+    } else if (item.kind === 'dishwasher') pull(width * 0.2, width * 0.8, z1 - 90, z1 - 90)
+    else if (item.kind !== 'hood') {
+      const doors = Math.max(1, Math.round(width / 480))
+      for (let i = 0; i < doors; i++) {
+        if (i) stroke([at((width * i) / doors, plinth), at((width * i) / doors, z1)])
+        const edge = (width * (i + (i % 2 ? 0.1 : doors === 1 ? 0.9 : 0.9))) / doors
+        if (item.kind === 'wall') pull(edge, edge, z0 + 60, z0 + 200)
+        else if (item.kind === 'larder') pull(edge, edge, z0 + 950, z0 + 1200)
+        else pull(edge, edge, z1 - 200, z1 - 60)
+      }
+    }
+  }
+
+  shapes.push({ t: 'poly', pts: room.corners.map((p) => project(p, 0)), fill: '#d9cdb8', stroke: SOFT, sw: 6 })
+  for (const s of backToFront(solids, toViewer)) s.draw()
+
+  // Frame the full turning circle, so the view does not jump in size while it rotates.
+  const { width, depth } = bounds(room.corners)
+  const centre = project({ x: width / 2, y: depth / 2 }, 0)
+  const reach = Math.hypot(width, depth) / 2 + 150
+  const up = room.height * ce
+  return { shapes, box: { x: centre.x - reach, y: centre.y - reach * se - up, width: reach * 2, height: reach * 2 * se + up + 60 } }
+}
+
+/** The corner view that shows the most cabinets, so the first 3D picture is not of their backs. */
+export function bestTurn({ room, items }: Scene) {
+  const sides = walls(room)
+  const seen = (turn: number) => {
+    const a = (turn * Math.PI) / 180
+    return items.reduce((sum, i) => sum + (i.wall === null ? 0 : i.width * Math.max(0, sides[i.wall]!.n.x * Math.sin(a) + sides[i.wall]!.n.y * Math.cos(a))), 0)
+  }
+  return [35, 125, 215, 305].reduce((best, turn) => (seen(turn) > seen(best) + 1 ? turn : best))
+}
+
+/** Painter's order from true separation between shapes, not centre distance, so long runs sort correctly. */
+export function backToFront<T extends Pick<Solid, 'plan' | 'z0' | 'z1'>>(solids: T[], viewer: Point, onCycle?: () => void): T[] {
+  // 1 when a must be drawn before b. Two separating directions that disagree mean neither can hide the other.
+  const behind = (a: T, b: T): number => {
+    let first = a.z1 <= b.z0 + 2
+    let last = b.z1 <= a.z0 + 2
+    for (const shape of [a.plan, b.plan]) {
+      for (let i = 0; i < shape.length; i++) {
+        const p = shape[i]!
+        const q = shape[(i + 1) % shape.length]!
+        const l = Math.hypot(q.x - p.x, q.y - p.y)
+        const axis = { x: -(q.y - p.y) / l, y: (q.x - p.x) / l }
+        const lean = axis.x * viewer.x + axis.y * viewer.y
+        if (Math.abs(lean) < 0.01) continue
+        const span = (pts: Point[]) => {
+          const v = pts.map((c) => c.x * axis.x + c.y * axis.y)
+          return [Math.min(...v), Math.max(...v)] as const
+        }
+        const [a0, a1] = span(a.plan)
+        const [b0, b1] = span(b.plan)
+        const low = a1 <= b0 + 2
+        const high = b1 <= a0 + 2
+        if (lean > 0 ? low : high) first = true
+        if (lean > 0 ? high : low) last = true
+      }
+    }
+    return first === last ? 0 : first ? 1 : -1
+  }
+  const left = [...solids]
+  const out: T[] = []
+  while (left.length) {
+    const next = left.findIndex((s) => left.every((o) => o === s || behind(o, s) <= 0))
+    if (next < 0) onCycle?.()
+    out.push(...left.splice(Math.max(0, next), 1))
+  }
+  return out
+}
+
+function shade(hex: string, k: number) {
+  const parts = [1, 3, 5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))))
+  return `#${parts.map((v) => v.toString(16).padStart(2, '0')).join('')}`
+}
+function contrast(hex: string) {
+  const light = [1, 3, 5].reduce((sum, i, n) => sum + parseInt(hex.slice(i, i + 2), 16) * [0.3, 0.59, 0.11][n]!, 0)
+  return light > 110 ? shade(hex, 0.62) : shade(hex, 1.9)
+}
+
+const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const n = (v: number) => String(Math.round(v * 10) / 10)
+
+export function toSvg({ shapes, box }: Drawing): string {
+  const body = shapes.map((s) => {
+    if (s.t === 'text') return `<text x="${n(s.x)}" y="${n(s.y)}" font-size="${n(s.size)}" fill="${s.fill}" text-anchor="middle" dy="0.35em" font-family="Helvetica, Arial, sans-serif"${s.bold ? ' font-weight="600"' : ''}${s.rotate ? ` transform="rotate(${n(s.rotate)} ${n(s.x)} ${n(s.y)})"` : ''}>${escape(s.text)}</text>`
+    const pts = s.pts.map((p) => `${n(p.x)},${n(p.y)}`).join(' ')
+    return `<${s.open ? 'polyline' : 'polygon'} points="${pts}" fill="${s.open ? 'none' : (s.fill ?? 'none')}"${s.stroke ? ` stroke="${s.stroke}" stroke-width="${n(s.sw ?? 5)}" stroke-linejoin="round"` : ''}${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`
+  })
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(box.x)} ${n(box.y)} ${n(box.width)} ${n(box.height)}">${body.join('')}</svg>`
+}
+
+/** The document attached to a quote request. */
+export function quoteHtml(scene: Scene, title: string, text: string) {
+  const clean = { ...scene, selected: null, selectedWall: null }
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title><style>
+@page{margin:16mm}body{font:11px/1.5 Helvetica,Arial,sans-serif;color:#1c2a1d;margin:0}h1{font:400 28px Georgia,serif;text-transform:uppercase;margin:0 0 12px}
+.d{display:flex;gap:12px}.d svg{width:50%;max-height:330px}pre{white-space:pre-wrap;font:inherit;margin:16px 0 0}</style></head><body>
+<h1>${escape(title)}</h1><div class="d">${toSvg(planDrawing(clean))}${toSvg(spaceDrawing(clean, bestTurn(clean), 32))}</div><pre>${escape(text)}</pre></body></html>`
+}

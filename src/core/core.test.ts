@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest'
+import { catalogue, PALETTES } from './catalog'
+import { backToFront, bestTurn, planDrawing, quoteHtml, spaceDrawing } from './drawing'
+import { addItem, blocksDoor, checks, dragItem, footprint, islandGap, pack, problem, suggest, type Design, type Item } from './layout'
+import { contactErrors, quoteText, schedule } from './quote'
+import { addOpening, bounds, isValidOutline, setWallLength, shapeRoom, updateOpening, walls } from './room'
+import { SAMPLE_SCAN } from './sample'
+import { roomFromScan, type RawScan } from './scan'
+import { formatLength, formatWidth, parseLength, type Market } from './units'
+
+const MARKET: Market[] = ['NG', 'US']
+const lengths = (room: Parameters<typeof walls>[0]) => walls(room).map((w) => Math.round(w.length))
+
+describe('units', () => {
+  it('formats both markets', () => {
+    expect(formatLength(3600, 'NG')).toBe('3600 mm')
+    expect(formatLength(3658, 'US')).toBe('12′ 0″')
+    expect(formatLength(165, 'US')).toBe('6 1/2″')
+    expect(formatWidth(610, 'US')).toBe('24″')
+  })
+  it.each([
+    ['3600', 'NG', 3600], ['3.6 m', 'NG', 3600], ['3.6', 'NG', 3600], ['360cm', 'NG', 3600], ['3,600 mm', 'NG', 3600],
+    [`12' 6"`, 'US', 3810], ['12ft 6in', 'US', 3810], ['12′ 6 1/2″', 'US', 3823], ['150', 'US', 3810], ['6 1/2', 'US', 165], ["12'", 'US', 3658],
+    ['abc', 'NG', null], ['', 'US', null], ['1/0', 'US', null], ['-5', 'NG', null], ['0', 'NG', null],
+  ] as const)('reads %s (%s)', (text, market, mm) => expect(parseLength(text, market)).toBe(mm))
+  it('reads back what it prints to within 2 mm', () => {
+    for (const market of MARKET) for (let mm = 305; mm < 9000; mm += 137) expect(Math.abs(parseLength(formatLength(mm, market), market)! - mm)).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('room', () => {
+  it('builds closed outlines for every shape', () => {
+    for (const shape of ['rectangle', 'l', 'u'] as const) expect(isValidOutline(shapeRoom(shape, 4600, 4000).corners)).toBe(true)
+  })
+  it('changes a wall and keeps the room square', () => {
+    const room = shapeRoom('rectangle', 4000, 3000)
+    for (const i of [0, 1, 2, 3]) {
+      const next = setWallLength(room, i, 3500)!
+      expect(lengths(next)).toEqual(i % 2 ? [4000, 3500, 4000, 3500] : [3500, 3000, 3500, 3000])
+    }
+  })
+  it('refuses a change that breaks the room or strands a window', () => {
+    const room = shapeRoom('l', 4600, 4000)
+    expect(setWallLength(room, 0, 50)).toBeNull()
+    const windowed = addOpening(shapeRoom('rectangle', 4000, 3000), 0, 'window', { width: 1800, height: 1000, sill: 1000 })!
+    expect(setWallLength(windowed, 0, 2000)).toBeNull()
+  })
+  it('keeps openings apart and on their wall', () => {
+    let room = shapeRoom('rectangle', 3000, 3000)
+    room = addOpening(room, 0, 'door', { width: 900, height: 2100, sill: 0 })!
+    room = addOpening(room, 0, 'window', { width: 900, height: 1000, sill: 1000 })!
+    const [a, b] = room.openings
+    expect(a!.offset + a!.width <= b!.offset || b!.offset + b!.width <= a!.offset).toBe(true)
+    expect(addOpening(room, 0, 'window', { width: 1500, height: 1000, sill: 1000 })).toBeNull()
+    expect(updateOpening(room, a!.id, { offset: 2900 })).toBeNull()
+    expect(updateOpening(room, a!.id, { offset: b!.offset })).toBeNull()
+  })
+})
+
+describe('scan', () => {
+  const good = (raw: RawScan) => {
+    const result = roomFromScan(raw)
+    if (!result.ok) throw new Error(result.reason)
+    return result
+  }
+  it('straightens a turned, untidy scan into the real room', () => {
+    const { room } = good(SAMPLE_SCAN)
+    expect(room.corners).toHaveLength(4)
+    const { width, depth } = bounds(room.corners)
+    expect(Math.abs(Math.max(width, depth) - 4200)).toBeLessThanOrEqual(30)
+    expect(Math.abs(Math.min(width, depth) - 3400)).toBeLessThanOrEqual(30)
+    expect(room.height).toBe(2700)
+    expect(room.openSides).toEqual([])
+  })
+  it('puts the door and window on opposite walls at the right size and height', () => {
+    const { room } = good(SAMPLE_SCAN)
+    const door = room.openings.find((o) => o.kind === 'door')!
+    const window = room.openings.find((o) => o.kind === 'window')!
+    expect(Math.abs(door.wall - window.wall)).toBe(2)
+    expect([door.width, window.width]).toEqual([900, 1400])
+    expect(window.sill).toBe(1050)
+    expect(Math.abs(window.offset - 1400)).toBeLessThanOrEqual(30)
+  })
+  it('keeps kitchen objects and drops furniture', () => {
+    const { room } = good(SAMPLE_SCAN)
+    expect(room.existing.map((e) => e.kind).sort()).toEqual(['Cabinet', 'Fridge', 'Hob', 'Sink'])
+    const { width, depth } = bounds(room.corners)
+    for (const e of room.existing) expect(e.x > 0 && e.x < width && e.y > 0 && e.y < depth).toBe(true)
+  })
+  it('does not mirror the room: the window is left-to-right as seen from inside', () => {
+    // Facing the north wall, the fridge was scanned to the right of the sink.
+    const { room } = good(SAMPLE_SCAN)
+    const wall = walls(room)[room.openings.find((o) => o.kind === 'window')!.wall]!
+    const along = (kind: string) => {
+      const e = room.existing.find((x) => x.kind === kind)!
+      return (e.x - wall.a.x) * wall.d.x + (e.y - wall.a.y) * wall.d.y
+    }
+    expect(along('Fridge')).toBeGreaterThan(along('Sink'))
+  })
+  it('marks a missing wall as an open side', () => {
+    const { room, notes } = good({ ...SAMPLE_SCAN, walls: SAMPLE_SCAN.walls.filter((w) => w.id !== 'south'), doors: [] })
+    expect(room.openSides).toHaveLength(1)
+    expect(notes.join()).toMatch(/open side/)
+  })
+  it('handles an L-shaped room in any order and direction', () => {
+    const l = shapeRoom('l', 4600, 4000)
+    const raw: RawScan = {
+      doors: [], windows: [], openings: [], objects: [],
+      walls: walls(l).map((w, i) => ({ id: String(i), x: (w.a.x + w.b.x) / 2000, z: (w.a.y + w.b.y) / 2000, y: 0, dx: i % 2 ? -w.d.x : w.d.x, dz: i % 2 ? -w.d.y : w.d.y, width: w.length / 1000, height: 2.5 })).sort((a, b) => (Number(a.id) * 5) % 6 - (Number(b.id) * 5) % 6),
+    }
+    expect(lengths(good(raw).room).sort()).toEqual(lengths(l).sort())
+  })
+  it('explains a scan it cannot use', () => {
+    const result = roomFromScan({ ...SAMPLE_SCAN, walls: SAMPLE_SCAN.walls.slice(0, 2) })
+    expect(result.ok).toBe(false)
+  })
+})
+
+describe('layout', () => {
+  const room = shapeRoom('rectangle', 3600, 3000)
+  const item = (patch: Partial<Item>): Item => ({ id: 'x', kind: 'base', width: 600, wall: 0, offset: 0, x: 0, y: 0, turned: false, ...patch })
+
+  it('stops overlaps, corner clashes, blocked doors and covered windows', () => {
+    expect(problem(room, 'NG', item({}), [item({ id: 'y', offset: 300 })])).toMatch(/overlaps/)
+    expect(problem(room, 'NG', item({}), [item({ id: 'y', wall: 3, offset: 2400 })])).toMatch(/overlaps/)
+    expect(problem(room, 'NG', item({}), [item({ id: 'y', offset: 600 })])).toBeNull()
+    expect(problem(room, 'NG', item({}), [item({ id: 'y', kind: 'wall' })])).toBeNull()
+    const doors = addOpening(room, 0, 'door', { width: 900, height: 2100, sill: 0 })!
+    expect(problem(doors, 'NG', item({ offset: 1400 }), [])).toMatch(/door/)
+    const windows = addOpening(room, 0, 'window', { width: 1200, height: 1100, sill: 1000 })!
+    expect(problem(windows, 'NG', item({ offset: 1400 }), [])).toBeNull()
+    expect(problem(windows, 'NG', item({ kind: 'wall', offset: 1400 }), [])).toMatch(/window/)
+    expect(problem(windows, 'NG', item({ kind: 'larder', offset: 1400 }), [])).toMatch(/window/)
+  })
+  it('refuses items on an open side and returns null when a room is full', () => {
+    expect(problem({ ...room, openSides: [0] }, 'NG', item({}), [])).toMatch(/no wall/)
+    const items: Item[] = []
+    for (let next = addItem(room, 'NG', items, 'larder'); next; next = addItem(room, 'NG', items, 'larder')) items.push(next)
+    expect(items.length).toBeGreaterThan(10)
+    expect(addItem(room, 'NG', items, 'larder')).toBeNull()
+  })
+  it('snaps a dragged cabinet flush to its neighbour and onto another wall', () => {
+    const a = item({ id: 'a' })
+    const b = item({ id: 'b', offset: 2000 })
+    expect(dragItem(room, 'NG', [a, b], b, { x: 940, y: 300 }).offset).toBe(600)
+    expect(dragItem(room, 'NG', [a, b], b, { x: 3500, y: 1500 }).wall).toBe(1)
+  })
+  it('keeps a full walkway around a new island, or adds none', () => {
+    const big = shapeRoom('rectangle', 5500, 4500)
+    const items = suggest(big, 'NG')
+    const island = addItem(big, 'NG', items, 'island')!
+    expect(islandGap(big, 'NG', island, items)).toBeGreaterThanOrEqual(1000)
+    expect(addItem(shapeRoom('rectangle', 2400, 2400), 'NG', [], 'island')).toBeNull()
+  })
+  it('suggests a complete layout with nothing to fix, in every shape and market', () => {
+    const scanned = roomFromScan(SAMPLE_SCAN)
+    const rooms = [room, shapeRoom('l', 4600, 4000), shapeRoom('u', 6000, 4500), shapeRoom('rectangle', 3000, 2400), ...(scanned.ok ? [scanned.room] : [])]
+    expect(rooms).toHaveLength(5)
+    for (const market of MARKET) for (const r of rooms) {
+      const items = suggest(r, market)
+      for (const kind of ['sink', 'hob', 'fridge']) expect(items.map((i) => i.kind)).toContain(kind)
+      expect(checks(r, market, items).filter((c) => c.level === 'fix')).toEqual([])
+      expect(new Set(items.map((i) => i.id)).size).toBe(items.length)
+      for (const i of items) expect(catalogue(market)[i.kind].widths).toContain(i.width)
+    }
+  })
+  it('never suggests a walkway under a metre, or a hob jammed near a wall end', () => {
+    const rooms = [room, shapeRoom('l', 4000, 3400), shapeRoom('l', 4600, 4000), shapeRoom('u', 4000, 3400), shapeRoom('u', 6000, 4500), shapeRoom('rectangle', 3000, 2400), shapeRoom('rectangle', 2000, 4000)]
+    for (const market of MARKET) for (const r of rooms) {
+      const items = suggest(r, market)
+      expect(checks(r, market, items).filter((c) => /walkway/.test(c.text))).toEqual([])
+      const hob = items.find((i) => i.kind === 'hob')!
+      const end = walls(r)[hob.wall!]!.length - hob.offset - hob.width
+      expect(Math.min(hob.offset, end)).toBeGreaterThanOrEqual(300)
+    }
+  })
+  it('keeps suggested cabinets clear of doors', () => {
+    const scanned = roomFromScan(SAMPLE_SCAN)
+    if (!scanned.ok) throw new Error(scanned.reason)
+    for (const market of MARKET) for (const i of suggest(scanned.room, market)) expect(blocksDoor(scanned.room, market, i)).toBe(false)
+  })
+  it('packs a run with the smallest gap and fewest cabinets', () => {
+    expect(pack([600, 300], 1250)).toEqual([600, 600])
+    expect(pack([1000, 900, 800, 600, 500, 450, 400, 300], 1300).reduce((a, b) => a + b)).toBe(1300)
+    expect(pack([600], 500)).toEqual([])
+  })
+  it('puts the sink under the window', () => {
+    const r = addOpening(room, 0, 'window', { width: 1200, height: 1100, sill: 1000 })!
+    const sink = suggest(r, 'NG').find((i) => i.kind === 'sink')!
+    expect(sink.wall).toBe(0)
+    expect(Math.abs(footprint(r, 'NG', sink).centre.x - 1800)).toBeLessThanOrEqual(100)
+  })
+})
+
+describe('quote', () => {
+  const room = shapeRoom('rectangle', 3600, 3000)
+  const design: Design = { id: '1', name: 'Test', market: 'NG', room, items: suggest(room, 'NG'), palette: 'forest-oak', notes: '', updated: '' }
+  const contact = { name: 'Ada', email: 'ada@example.com', phone: '', location: 'Lagos', project: 'Renovation' as const, message: '' }
+
+  it('lists every cabinet, wall and the currency, with no price', () => {
+    const text = quoteText(design, contact)
+    expect(schedule(design).reduce((n, r) => n + r.count, 0)).toBe(design.items.length)
+    for (const part of ['Wall A: 3600 mm', 'Wall D: 3000 mm', 'Naira', 'Forest + Oak', 'Ada', 'site measure']) expect(text).toContain(part)
+    expect(text).not.toMatch(/[₦$]/)
+  })
+  it('says so when the room is only the sample', () => {
+    expect(quoteText({ ...design, room: { ...room, source: 'sample' } }, contact)).toContain('not a real kitchen')
+  })
+  it('checks contact details', () => {
+    expect(contactErrors(contact)).toEqual({})
+    expect(Object.keys(contactErrors({ ...contact, name: ' ', email: 'x', phone: '12', location: '' }))).toEqual(['name', 'email', 'phone', 'location'])
+  })
+  it('has unique palettes', () => expect(new Set(PALETTES.map((p) => p.key)).size).toBe(6))
+})
+
+describe('drawing', () => {
+  const room = shapeRoom('l', 4600, 4000)
+  const scene = { room, items: suggest(room, 'NG'), market: 'NG' as const, palette: 'ink-brass' }
+  it('draws only real numbers from every angle, inside the frame', () => {
+    for (let turn = 0; turn < 360; turn += 15) {
+      const { shapes, box } = spaceDrawing(scene, turn, 32)
+      for (const s of shapes) for (const p of s.t === 'poly' ? s.pts : [s]) {
+        expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true)
+        expect(p.x >= box.x && p.x <= box.x + box.width && p.y >= box.y && p.y <= box.y + box.height).toBe(true)
+      }
+    }
+  })
+  it('always finds a true back-to-front order, from every angle', () => {
+    const scanned = roomFromScan(SAMPLE_SCAN)
+    if (!scanned.ok) throw new Error(scanned.reason)
+    let cycles = 0
+    for (const market of MARKET) for (const r of [scanned.room, room, shapeRoom('u', 6000, 4500), shapeRoom('rectangle', 5200, 4000)]) {
+      const items = suggest(r, market)
+      const island = addItem(r, market, items, 'island')
+      const solids = (island ? [...items, island] : items).map((i) => {
+        const f = footprint(r, market, i)
+        return { plan: f.corners, z0: f.spec.z, z1: f.spec.z + f.spec.height }
+      })
+      for (let turn = 0; turn < 360; turn += 5) {
+        const a = (turn * Math.PI) / 180
+        expect(backToFront(solids, { x: Math.sin(a), y: Math.cos(a) }, () => cycles++)).toHaveLength(solids.length)
+      }
+    }
+    expect(cycles).toBe(0)
+  })
+  it('opens on a view that faces the cabinets', () => {
+    const only = { ...scene, room: shapeRoom('rectangle', 4000, 3000), items: [{ id: 'a', kind: 'base' as const, width: 600, wall: 2, offset: 0, x: 0, y: 0, turned: false }] }
+    expect([125, 215]).toContain(bestTurn(only))
+  })
+  it('labels every wall and escapes customer text in the PDF', () => {
+    expect(planDrawing(scene).shapes.filter((s) => s.t === 'text' && /^[A-F] {2}/.test(s.text))).toHaveLength(6)
+    expect(quoteHtml(scene, 'Quote', '<script>x</script>')).not.toContain('<script>')
+  })
+})
