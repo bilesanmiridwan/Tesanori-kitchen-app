@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { catalogue } from './catalog'
 import { DECORS, decorPage, hingeFor, LIFTS, liftsFor, materials, presetFinish, PRESETS, slotDecors } from './materials'
-import { backToFront, bestTurn, planDrawing, quoteHtml, spaceDrawing } from './drawing'
+import { backToFront, bestTurn, hit, planDrawing, quoteHtml, spaceDrawing } from './drawing'
 import { addItem, blocksDoor, carryItems, checks, dragItem, duplicateItem, footprint, gaps, islandGap, pack, problem, setGap, suggest, tapeOut, type Design, type Item } from './layout'
 import { contactErrors, quoteText, schedule } from './quote'
 import { addOpening, areas, bounds, isValidOutline, moveWall, setWallLength, shapeRoom, updateOpening, walls } from './room'
 import { SAMPLE_SCAN } from './sample'
 import { roomFromScan, type RawScan } from './scan'
+import { fromCode, toCode } from './share'
+import { starters } from './starters'
 import { formatArea, formatLength, formatWidth, parseLength, type Market } from './units'
 
 const MARKET: Market[] = ['NG', 'US']
@@ -366,5 +368,64 @@ describe('materials', () => {
     const { boards } = need([unit('base', 1000), unit('wall', 1000)])
     expect(boards.find((b) => b.use === 'Lower fronts')!.area).toBeCloseTo(0.72)
     expect(boards.find((b) => b.use === 'Wall and tall fronts')).toMatchObject({ code: 'H3303', area: 0.72 })
+  })
+})
+
+describe('finished kitchens', () => {
+  it.each(MARKET)('all work as they are in %s', (market) => {
+    const all = starters(market)
+    expect(all.length).toBe(6)
+    for (const s of all) {
+      expect([s.key, checks(s.room, market, s.items).filter((c) => c.level === 'fix')]).toEqual([s.key, []])
+      for (const kind of ['sink', 'hob', 'fridge']) expect([s.key, kind, s.items.some((i) => i.kind === kind)]).toEqual([s.key, kind, true])
+      expect(s.room.source).toBe('sample')
+    }
+    expect(all.filter((s) => s.island).map((s) => s.key)).toEqual(['open-plan', 'family'])
+  })
+})
+
+describe('shared links', () => {
+  const kitchens = MARKET.flatMap((market) => starters(market).map((s) => ({ name: 'Adé’s kitchen', market, room: s.room, items: s.items, finish: s.finish })))
+  const strip = (items: Item[]) => items.map(({ id: _, ...rest }) => rest)
+  it('come back exactly, in a link short enough for a message', () => {
+    for (const k of kitchens) {
+      const code = toCode(k)
+      expect(code).toMatch(/^[\w-]+$/)
+      expect(code.length).toBeLessThan(1800)
+      const back = fromCode(code)!
+      expect([back.name, back.market, back.finish]).toEqual([k.name, k.market, k.finish])
+      expect(strip(back.items)).toEqual(strip(k.items).map((i) => (i.wall === null ? i : { ...i, x: 0, y: 0, turned: false })))
+      expect(back.room.corners).toEqual(k.room.corners)
+      expect(checks(back.room, back.market, back.items)).toEqual(checks(k.room, k.market, k.items))
+    }
+  })
+  it('leave out notes and refuse anything broken or made up', () => {
+    const k = kitchens[0]!
+    expect(toCode({ ...k, notes: 'secret' } as never)).toBe(toCode(k))
+    const code = toCode(k)
+    const bend = (change: (d: any) => void) => {
+      const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))))
+      change(d)
+      return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    }
+    expect(fromCode(bend(() => {}))).not.toBeNull()
+    for (const bad of ['', 'x', code.slice(0, -40), bend((d) => (d[0] = 2)), bend((d) => (d[4][0][0] = 'constructor')), bend((d) => (d[4][0][2] = 99)), bend((d) => (d[4][0][1] = 1e9)), bend((d) => (d[5][0] = 'X1')), bend((d) => (d[3][0] = [0, 0, 1, 1])), bend((d) => (d[3][2] = null))]) expect(fromCode(bad)).toBeNull()
+  })
+})
+
+describe('tapping the 3D picture', () => {
+  const s = starters('NG')[0]!
+  const scene = { ...s, market: 'NG' as const }
+  it('finds the cabinet and the part under the finger', () => {
+    const picture = spaceDrawing(scene, bestTurn(scene), 32)
+    const seen = new Set<string>()
+    for (let x = picture.box.x; x < picture.box.x + picture.box.width; x += 60)
+      for (let y = picture.box.y; y < picture.box.y + picture.box.height; y += 60) {
+        const found = hit(picture, { x, y })
+        if (found?.slot) seen.add(found.slot)
+        if (found?.id) expect(s.items.some((i) => i.id === found.id)).toBe(true)
+      }
+    expect([...seen].sort()).toEqual(['lower', 'splashback', 'upper', 'worktop'])
+    expect(hit(picture, { x: picture.box.x - 500, y: picture.box.y - 500 })).toBeNull()
   })
 })

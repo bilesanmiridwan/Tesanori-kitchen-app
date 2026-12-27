@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { decor, decorPage, DRAWERS, HINGES, liftsFor, PRESETS, presetFinish, SLOTS, slotDecors, type Decor, type Finish, type Preset, type Slot } from '../core/materials'
 import type { Market } from '../core/units'
+import { Icon } from './Icon'
 import { Body, C, Choice, F, Group, Row, styles } from './kit'
 
 interface Props {
@@ -34,9 +35,35 @@ export function Swatches({ options, chosen, onPick }: { options: Decor[]; chosen
   })
 }
 
+const withBoard = (finish: Finish, slot: Slot, code: string): Finish => ({ ...finish, [slot]: code, preset: finish[slot] === code ? finish.preset : null })
+
+/** A few boards for one part of the kitchen, shown over the 3D picture when that part is tapped. */
+export function QuickBoards({ slot, finish, onChange, onMore }: Props & { slot: Slot; onMore: () => void }) {
+  // Kept in one order, so the dots do not move when one is chosen.
+  const [first] = useState(finish[slot])
+  const usual = [...new Set([first, ...PRESETS.map((p) => p[slot])])].slice(0, 5)
+  const codes = usual.includes(finish[slot]) ? usual : [...usual.slice(0, 4), finish[slot]]
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={SLOTS[slot]} style={{ backgroundColor: C.white, borderRadius: 20, paddingHorizontal: 8, paddingTop: 5 }}>
+      <Text style={{ fontFamily: F.bold, fontSize: 11, lineHeight: 14, color: C.ink, textAlign: 'center' }}>{SLOTS[slot]}: {decor(finish[slot]).name}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'center' }}>
+        {codes.map((code) => {
+          const on = finish[slot] === code
+          return (
+            <Pressable key={code} accessibilityRole="radio" accessibilityLabel={decor(code).name} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => onChange(withBoard(finish, slot, code))} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: on ? C.terracotta : 'transparent', padding: 2 }}><View style={{ flex: 1, borderRadius: 16, backgroundColor: decor(code).color, borderWidth: 1, borderColor: C.line }} /></View>
+            </Pressable>
+          )
+        })}
+        <Pressable accessibilityRole="button" accessibilityLabel="More boards" onPress={onMore} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name="more" /></Pressable>
+      </View>
+    </View>
+  )
+}
+
 /** Ready-made palettes to swipe through, then every board for each part of the kitchen. */
-export function Boards({ finish, onChange }: Props) {
-  const [slot, setSlot] = useState<Slot>('lower')
+export function Boards({ finish, onChange, start = 'lower' }: Props & { start?: Slot }) {
+  const [slot, setSlot] = useState<Slot>(start)
   const now = decor(finish[slot])
   return (
     <>
@@ -45,7 +72,7 @@ export function Boards({ finish, onChange }: Props) {
       </ScrollView>
       <Choice label="Part to change" value={slot} onChange={setSlot} options={(Object.keys(SLOTS) as Slot[]).map((s) => ({ value: s, label: SHORT[s] }))} />
       <Group><Row name={now.name} note={`${SLOTS[slot]}, Egger ${now.code} ST${now.texture}. See it at Egger.`} end="link" onPress={() => Linking.openURL(decorPage(now.code))} /></Group>
-      <Swatches options={slotDecors(slot)} chosen={finish[slot]} onPick={({ code }) => onChange({ ...finish, [slot]: code, preset: finish[slot] === code ? finish.preset : null })} />
+      <Swatches options={slotDecors(slot)} chosen={finish[slot]} onPick={({ code }) => onChange(withBoard(finish, slot, code))} />
       <Body tone="soft" size={13}>Screens show the average colour only, without grain. Look at a real sample before you decide.</Body>
     </>
   )

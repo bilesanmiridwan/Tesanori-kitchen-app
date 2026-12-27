@@ -1,0 +1,92 @@
+import { catalogue, type ItemKind } from './catalog'
+import type { Design, Item } from './layout'
+import { DRAWERS, HINGES, liftsFor, PRESETS, SLOTS, slotDecors, type Finish, type Slot } from './materials'
+import { isValidOutline, nextId, type Opening, type OpeningKind, type Room } from './room'
+import type { Market } from './units'
+
+/** What travels in a link: the room, cabinets and finishes. Never notes, contact details or the old kitchen. */
+export type Shared = Pick<Design, 'name' | 'market' | 'room' | 'items' | 'finish'>
+
+const SLOT_KEYS = Object.keys(SLOTS) as Slot[]
+const OPENINGS: OpeningKind[] = ['door', 'window', 'opening']
+const round = Math.round
+
+/** Packs a design into letters that are safe in a link. */
+export function toCode({ name, market, room, items, finish }: Shared): string {
+  const data = [
+    1, name.slice(0, 60), market,
+    [room.corners.flatMap((c) => [round(c.x), round(c.y)]), room.openSides, round(room.height), room.openings.map((o) => [o.kind, o.wall, round(o.offset), round(o.width), round(o.sill), round(o.height)]), room.source],
+    items.map((i) => (i.wall === null ? [i.kind, i.width, null, round(i.x), round(i.y), i.turned ? 1 : 0] : [i.kind, i.width, i.wall, round(i.offset)])),
+    [...SLOT_KEYS.map((s) => finish[s]), finish.preset, finish.opening, finish.drawers, finish.hinges, finish.lift],
+  ]
+  const bytes = encodeURIComponent(JSON.stringify(data)).replace(/%([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+  return btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/** Reads a link made by anyone, so every value is checked. Null when it is broken or not ours. */
+export function fromCode(code: string): Shared | null {
+  try {
+    if (code.length > 12000) return null
+    const bytes = atob(code.replace(/-/g, '+').replace(/_/g, '/'))
+    return read(JSON.parse(decodeURIComponent(Array.from(bytes, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`).join(''))))
+  } catch {
+    return null
+  }
+}
+
+class Bad extends Error {}
+const list = (v: unknown, most: number): unknown[] => {
+  if (!Array.isArray(v) || v.length > most) throw new Bad()
+  return v
+}
+const whole = (v: unknown, min: number, max: number): number => {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new Bad()
+  return v
+}
+const one = <T,>(v: unknown, of: readonly T[]): T => {
+  if (!of.includes(v as T)) throw new Bad()
+  return v as T
+}
+
+function read(value: unknown): Shared {
+  const [version, name, place, roomIn, itemsIn, finishIn] = list(value, 6)
+  one(version, [1])
+  if (typeof name !== 'string') throw new Bad()
+  const market = one<Market>(place, ['NG', 'US'])
+
+  const [flat, open, height, holes, source] = list(roomIn, 5)
+  const numbers = list(flat, 48).map((v) => whole(v, 0, 40000))
+  const corners = Array.from({ length: Math.floor(numbers.length / 2) }, (_, i) => ({ x: numbers[i * 2]!, y: numbers[i * 2 + 1]! }))
+  if (!isValidOutline(corners)) throw new Bad()
+  const wall = (v: unknown) => whole(v, 0, corners.length - 1)
+  const openings: Opening[] = []
+  for (const hole of list(holes, 24)) {
+    const [kind, on, offset, width, sill, tall] = list(hole, 6)
+    openings.push({ id: nextId('shared', openings.map((o) => o.id)), kind: one(kind, OPENINGS), wall: wall(on), offset: whole(offset, 0, 40000), width: whole(width, 100, 20000), sill: whole(sill, 0, 5000), height: whole(tall, 100, 6000) })
+  }
+  const room: Room = { corners, openSides: list(open, 24).map(wall), height: whole(height, 1800, 6000), openings, existing: [], source: one(source, ['scan', 'measured', 'sample'] as const) }
+
+  const spec = catalogue(market)
+  const items: Item[] = []
+  for (const entry of list(itemsIn, 80)) {
+    const [k, w, on, a, b, turned] = list(entry, 6)
+    const kind = one(k, Object.keys(spec) as ItemKind[])
+    const base = { id: nextId(kind, items.map((i) => i.id)), kind, width: one(w, spec[kind].widths) }
+    if ((kind === 'island') !== (on === null)) throw new Bad()
+    items.push(on === null
+      ? { ...base, wall: null, offset: 0, x: whole(a, 0, 40000), y: whole(b, 0, 40000), turned: turned === 1 }
+      : { ...base, wall: wall(on), offset: whole(a, 0, 40000), x: 0, y: 0, turned: false })
+  }
+
+  const f = list(finishIn, 9)
+  const boards = Object.fromEntries(SLOT_KEYS.map((s, i) => [s, one(f[i], slotDecors(s).map((d) => d.code))])) as Record<Slot, string>
+  const finish: Finish = {
+    ...boards,
+    preset: one(f[4], [null, ...PRESETS.map((p) => p.key)]),
+    opening: one(f[5], ['handles', 'push'] as const),
+    drawers: one(f[6], DRAWERS.map((d) => d.key)),
+    hinges: one(f[7], HINGES.map((h) => h.key)),
+    lift: one(f[8], liftsFor(market).map((l) => l.key)),
+  }
+  return { name: name.trim().slice(0, 60) || 'Shared kitchen', market, room, items, finish }
+}
