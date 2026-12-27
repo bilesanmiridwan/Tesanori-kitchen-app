@@ -1,36 +1,32 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
 import { formatLength, parseLength, type Market } from '../core/units'
+import { Icon, type IconName } from './Icon'
 
-/** tesanori.com: forest, paper, sand, mist; Instrument Serif capitals over Inter; Pinyon Script for the hand. */
+/** The colours and faces of tesanori.com and its Figma file. Drawings sit on deep green, controls on paper. */
 export const C = {
-  forest: '#1c2a1d', paper: '#f2efe7', card: '#fbfaf6', sand: '#e6b896', mist: '#c9cfc4',
-  ink: '#18201a', soft: '#555a53', clay: '#a84f2c', line: 'rgba(24,32,26,0.18)', lineLight: 'rgba(242,239,231,0.28)',
+  forest: '#1c2a1d', green: '#344a2e', mist: '#d0d8c7', paper: '#f2efe7', stone: '#e6e2d6', white: '#ffffff',
+  ink: '#18201a', soft: '#555a53', sage: '#b4c2ab', terracotta: '#b25b37', clay: '#a04a28', peach: '#ffb27e',
+  line: 'rgba(24,32,26,0.22)', lineLight: 'rgba(242,239,231,0.34)',
 }
 export const F = { serif: 'InstrumentSerif_400Regular', sans: 'Inter_400Regular', medium: 'Inter_500Medium', bold: 'Inter_600SemiBold', hand: 'PinyonScript_400Regular' }
 
-export function Title({ children, size = 34, light, level = 1 }: { children: ReactNode; size?: number; light?: boolean; level?: 1 | 2 | 3 }) {
+export function Title({ children, size = 26, light, center, level = 1 }: { children: ReactNode; size?: number; light?: boolean; center?: boolean; level?: 1 | 2 | 3 }) {
   return (
-    <Text role="heading" aria-level={level} style={{ fontFamily: F.serif, fontSize: size, lineHeight: size * 1.02, textTransform: 'uppercase', letterSpacing: -0.2, color: light ? C.paper : C.ink }}>
+    <Text role="heading" aria-level={level} style={{ fontFamily: F.serif, fontSize: size, lineHeight: size * 0.96, textTransform: 'uppercase', letterSpacing: size * -0.012, color: light ? C.paper : C.ink, textAlign: center ? 'center' : 'left' }}>
       {children}
     </Text>
   )
 }
 
-export function Body({ children, tone = 'ink', size = 15 }: { children: ReactNode; tone?: 'ink' | 'soft' | 'light' | 'clay'; size?: number }) {
-  const color = { ink: C.ink, soft: C.soft, light: 'rgba(242,239,231,0.84)', clay: C.clay }[tone]
-  return <Text style={{ fontFamily: F.sans, fontSize: size, lineHeight: size * 1.5, color }}>{children}</Text>
+export function Body({ children, tone = 'ink', size = 15, center }: { children: ReactNode; tone?: 'ink' | 'soft' | 'light' | 'clay'; size?: number; center?: boolean }) {
+  const color = { ink: C.ink, soft: C.soft, light: C.paper, clay: C.clay }[tone]
+  return <Text style={{ fontFamily: F.sans, fontSize: size, lineHeight: size * 1.5, color, textAlign: center ? 'center' : 'left' }}>{children}</Text>
 }
 
-type Kind = 'fill' | 'dark' | 'line' | 'lineLight'
-export function Button({ label, onPress, kind = 'dark', disabled, small, style, hint }: { label: string; onPress: () => void; kind?: Kind; disabled?: boolean; small?: boolean; style?: StyleProp<ViewStyle>; hint?: string }) {
-  const colors: Record<Kind, { bg: string; fg: string; border: string }> = {
-    fill: { bg: C.sand, fg: C.forest, border: C.sand },
-    dark: { bg: C.forest, fg: C.paper, border: C.forest },
-    line: { bg: 'transparent', fg: C.ink, border: C.line },
-    lineLight: { bg: 'transparent', fg: C.paper, border: C.lineLight },
-  }
-  const c = colors[kind]
+type Kind = 'main' | 'line' | 'lineLight'
+export function Button({ label, onPress, kind = 'main', icon, disabled, small, style, hint }: { label: string; onPress: () => void; kind?: Kind; icon?: IconName; disabled?: boolean; small?: boolean; style?: StyleProp<ViewStyle>; hint?: string }) {
+  const c = { main: { bg: C.terracotta, fg: C.white }, line: { bg: C.stone, fg: C.ink }, lineLight: { bg: 'rgba(242,239,231,0.16)', fg: C.paper } }[kind]
   return (
     <Pressable
       accessibilityRole="button"
@@ -39,21 +35,32 @@ export function Button({ label, onPress, kind = 'dark', disabled, small, style, 
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: c.bg, borderColor: c.border, paddingHorizontal: small ? 16 : 24, minHeight: small ? 44 : 52, opacity: disabled ? 0.38 : pressed ? 0.78 : 1 }, style]}
+      style={({ pressed }) => [styles.button, { backgroundColor: c.bg, opacity: disabled ? 0.4 : pressed ? 0.75 : 1 }, small && { minHeight: 44, paddingHorizontal: 16, borderRadius: 22 }, style]}
     >
-      <Text style={{ fontFamily: F.medium, fontSize: small ? 14 : 16, color: c.fg, textAlign: 'center' }}>{label}</Text>
+      {icon ? <Icon name={icon} size={20} color={c.fg} /> : null}
+      <Text style={{ fontFamily: F.bold, fontSize: small ? 14 : 16, color: c.fg, textAlign: 'center' }}>{label}</Text>
     </Pressable>
   )
 }
 
+/** A round icon button. `label` is read out, since nothing is written on it. */
+export function IconButton({ icon, label, onPress, disabled, light, hint }: { icon: IconName; label: string; onPress: () => void; disabled?: boolean; light?: boolean; hint?: string }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: light ? 'rgba(20,31,20,0.42)' : C.stone, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 })}>
+      <Icon name={icon} size={21} color={light ? C.paper : C.ink} />
+    </Pressable>
+  )
+}
+
+/** A segmented control. */
 export function Choice<T extends string>({ options, value, onChange, label, light }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; label: string; light?: boolean }) {
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.choice, light && { borderColor: C.lineLight, backgroundColor: 'transparent' }]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: 'row', borderRadius: 14, padding: 3, backgroundColor: light ? 'rgba(20,31,20,0.42)' : C.stone }}>
       {options.map((o) => {
         const on = o.value === value
         return (
-          <Pressable key={o.value} accessibilityRole="radio" accessibilityLabel={o.label} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => onChange(o.value)} style={[styles.option, on && { backgroundColor: light ? C.sand : C.forest }]}>
-            <Text style={{ fontFamily: F.medium, fontSize: 14, color: on ? (light ? C.forest : C.paper) : light ? C.paper : C.ink }}>{o.label}</Text>
+          <Pressable key={o.value} accessibilityRole="radio" accessibilityLabel={o.label} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => onChange(o.value)} style={{ flexGrow: 1, minHeight: 40, paddingHorizontal: 12, borderRadius: 11, justifyContent: 'center', alignItems: 'center', backgroundColor: on ? (light ? C.paper : C.white) : 'transparent' }}>
+            <Text style={{ fontFamily: on ? F.bold : F.medium, fontSize: 13, color: on ? C.ink : light ? C.paper : C.soft }}>{o.label}</Text>
           </Pressable>
         )
       })}
@@ -65,19 +72,19 @@ export function Field({ label, error, style, ...input }: TextInputProps & { labe
   return (
     <View style={[{ gap: 6 }, style as StyleProp<ViewStyle>]}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput accessibilityLabel={label} placeholderTextColor="#84897f" {...input} style={[styles.input, input.multiline && { minHeight: 96, paddingTop: 12, textAlignVertical: 'top' }, error ? { borderColor: C.clay } : null]} />
+      <TextInput accessibilityLabel={label} placeholderTextColor="#6b716c" {...input} style={[styles.input, input.multiline && { minHeight: 96, paddingTop: 14, textAlignVertical: 'top' }, error ? { borderColor: C.clay } : null]} />
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
     </View>
   )
 }
 
 /** A length that is checked when the person leaves the field. `onChange` returns an error, or null when accepted. */
-export function LengthField({ label, value, market, onChange, style }: { label: string; value: number; market: Market; onChange: (mm: number) => string | null; style?: StyleProp<ViewStyle> }) {
+export function LengthField({ label, value, market, onChange, style, allowZero }: { label: string; value: number; market: Market; allowZero?: boolean; onChange: (mm: number) => string | null; style?: StyleProp<ViewStyle> }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState<string>()
   const finish = () => {
     if (draft === null) return
-    const mm = parseLength(draft, market)
+    const mm = allowZero && /^0+(\.0+)?\s*(mm|cm|m|″|"|in)?$/.test(draft.trim()) ? 0 : parseLength(draft, market)
     if (mm === null) return setError(market === 'NG' ? 'Type a length such as 3600.' : 'Type a length such as 12′ 6″.')
     const problem = mm === value ? null : onChange(mm)
     setError(problem ?? undefined)
@@ -100,17 +107,58 @@ export function LengthField({ label, value, market, onChange, style }: { label: 
   )
 }
 
-export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, style]}>{children}</View>
+export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: on }} aria-checked={on} onPress={onPress} style={{ minHeight: 44, minWidth: 64, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center', alignItems: 'center', backgroundColor: on ? C.green : C.stone }}>
+      <Text style={{ fontFamily: F.bold, fontSize: 14, color: on ? C.paper : C.ink }}>{label}</Text>
+    </Pressable>
+  )
+}
+
+/** Rows that belong together, on one white card. */
+export function Group({ title, children }: { title?: string; children: ReactNode }) {
+  const rows = (Array.isArray(children) ? children.flat() : [children]).filter(Boolean) as ReactNode[]
+  return (
+    <View style={{ gap: 8 }}>
+      {title ? <Text role="heading" aria-level={2} style={[styles.label, { paddingLeft: 4 }]}>{title}</Text> : null}
+      <View style={{ backgroundColor: C.white, borderRadius: 18, overflow: 'hidden' }}>
+        {rows.map((row, i) => <Fragment key={i}>{i ? <View style={{ height: 1, marginLeft: 16, backgroundColor: C.stone }} /> : null}{row}</Fragment>)}
+      </View>
+    </View>
+  )
+}
+
+/** One row of a group: a choice when `on` is given, an action when only `onPress` is, else a fact. */
+export function Row({ name, note, value, icon, on, onPress, end }: { name: string; note?: string; value?: string; icon?: IconName; on?: boolean; onPress?: () => void; end?: IconName }) {
+  const inside = (
+    <>
+      {icon ? <Icon name={icon} size={22} color={C.green} /> : null}
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text style={{ fontFamily: F.medium, fontSize: 16, lineHeight: 22, color: C.ink }}>{name}</Text>
+        {note ? <Body tone="soft" size={13}>{note}</Body> : null}
+      </View>
+      {value ? <Text style={{ fontFamily: F.medium, fontSize: 15, color: C.soft }}>{value}</Text> : null}
+      {on ? <Icon name="check" size={22} color={C.terracotta} /> : on === undefined && onPress ? <Icon name={end ?? 'next'} size={18} color={C.soft} /> : null}
+    </>
+  )
+  const row = { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 10 } as const
+  if (!onPress) return <View accessible style={row}>{inside}</View>
+  return (
+    <Pressable accessibilityRole={on === undefined ? 'button' : 'radio'} accessibilityLabel={[name, note, value].filter(Boolean).join('. ')} accessibilityState={on === undefined ? undefined : { checked: on }} aria-checked={on} onPress={onPress} style={({ pressed }) => [row, pressed && { backgroundColor: C.paper }]}>
+      {inside}
+    </Pressable>
+  )
+}
+
+export function Notice({ children }: { children: ReactNode }) {
+  return <View accessibilityLiveRegion="polite" style={{ backgroundColor: C.mist, padding: 14, borderRadius: 14 }}><Body size={14}>{children}</Body></View>
 }
 
 export const styles = StyleSheet.create({
-  button: { borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 10 },
-  choice: { flexDirection: 'row', alignSelf: 'flex-start', borderRadius: 999, borderWidth: 1, borderColor: C.line, padding: 3, backgroundColor: C.card },
-  option: { minHeight: 44, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center' },
-  label: { fontFamily: F.medium, fontSize: 13, color: C.soft },
-  input: { minHeight: 48, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 14, fontFamily: F.sans, fontSize: 16, color: C.ink, backgroundColor: C.card },
+  button: { minHeight: 54, borderRadius: 27, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22 },
+  label: { fontFamily: F.medium, fontSize: 13, lineHeight: 18, color: C.soft },
+  input: { minHeight: 52, borderWidth: 1, borderColor: 'transparent', borderRadius: 14, paddingHorizontal: 14, fontFamily: F.sans, fontSize: 16, color: C.ink, backgroundColor: C.white },
   error: { fontFamily: F.sans, fontSize: 13, lineHeight: 18, color: C.clay },
-  card: { backgroundColor: C.card, borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 18, gap: 12 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
+  fields: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
 })

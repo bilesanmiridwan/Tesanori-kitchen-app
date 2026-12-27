@@ -1,12 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { View } from 'react-native'
-import { suggest } from '../../core/layout'
-import { addOpening, setWallLength, updateOpening, wallName, walls, type OpeningKind, type Room } from '../../core/room'
-import { formatLength } from '../../core/units'
+import { carryItems, suggest, type Design } from '../../core/layout'
+import { addOpening, areas, setWallLength, updateOpening, wallName, walls, type OpeningKind, type Room } from '../../core/room'
+import { formatArea, formatLength } from '../../core/units'
 import { useStore } from '../../state/store'
 import { PlanCanvas } from '../../ui/Canvas'
-import { Body, Button, Card, Choice, LengthField, styles, Title } from '../../ui/kit'
+import { Body, C, Choice, Group, IconButton, LengthField, Row, styles, Title } from '../../ui/kit'
 import { Missing, Workspace } from '../../ui/Screen'
 
 const SIZES: Record<OpeningKind, { width: number; height: number; sill: number }> = {
@@ -21,18 +21,30 @@ export default function RoomScreen() {
   const { designs, update } = useStore()
   const design = designs.find((d) => d.id === id)
   const [picked, setPicked] = useState<number | null>(0)
-  const [message, setMessage] = useState<string>()
+  const [tab, setTab] = useState<'walls' | 'openings'>('walls')
+  const [message, setMessage] = useState<string | undefined>(notes)
+  const [past, setPast] = useState<Pick<Design, 'room' | 'items'>[]>([])
+  const clear = useCallback(() => setMessage(undefined), [])
   if (!design) return <Missing />
   const { room, market } = design
   const sides = walls(room)
+  const size = areas(room)
   const wall = sides.find((w) => w.index === picked && !w.open) ?? sides.find((w) => !w.open)!
 
   /** Cabinets that no longer fit a changed room are kept, and flagged on the design screen. */
   const save = (next: Room | null, failure: string) => {
     if (!next) return failure
     setMessage(undefined)
-    update(design.id, { room: next })
+    setPast([...past.slice(-29), { room, items: design.items }])
+    update(design.id, { room: next, items: carryItems(design.items, room, next) })
     return null
+  }
+  const undo = () => {
+    const last = past[past.length - 1]
+    if (!last) return
+    setPast(past.slice(0, -1))
+    setMessage(undefined)
+    update(design.id, last)
   }
   const add = (kind: OpeningKind) => setMessage(save(addOpening(room, wall.index, kind, SIZES[kind]), `There is no space for that on ${wallName(wall.index)}.`) ?? undefined)
   const next = () => {
@@ -42,46 +54,56 @@ export default function RoomScreen() {
 
   return (
     <Workspace
-      step="Room"
-      canvas={<PlanCanvas existing scene={{ room, items: design.items, market, palette: design.palette, selectedWall: wall.index }} onSelectWall={(i) => i !== null && setPicked(i)} />}
-      footer={<Button label={design.items.length ? 'Back to the design' : 'Design this kitchen'} onPress={next} />}
+      title="Room"
+      onBack={() => router.dismissTo('/')}
+      next={{ label: 'Design', onPress: next }}
+      canvas={<PlanCanvas existing scene={{ room, items: design.items, market, finish: design.finish, selectedWall: wall.index }} onSelectWall={(i) => i !== null && setPicked(i)} onResize={(next) => save(next, '')} />}
+      floating={
+        <>
+          <View style={{ backgroundColor: 'rgba(20,31,20,0.42)', borderRadius: 22, minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' }}><Body tone="light" size={13}>Floor {formatArea(size.floor, market)}, walls {formatArea(size.wall, market)}</Body></View>
+          <IconButton light icon="undo" label="Undo" disabled={!past.length} onPress={undo} />
+        </>
+      }
+      message={message}
+      onMessageDone={clear}
+      tools={[{ key: 'walls', label: 'Walls', icon: 'walls' }, { key: 'openings', label: 'Doors and windows', icon: 'door' }]}
+      tool={tab}
+      onTool={setTab}
+      panel={tab}
     >
-      <View style={{ gap: 10 }}>
-        <Title size={30}>{room.source === 'measured' ? 'Set the walls' : 'Check the walls'}</Title>
-        <Body tone="soft">
-          {room.source === 'scan' ? 'Scans can be a little out. Check the longest walls with a tape measure and correct any that differ.' : room.source === 'sample' ? 'This is a made-up room, to show what a scan gives you. Dashed shapes are the old kitchen.' : 'Changing one wall moves the walls joined to it, so the room stays square.'}
-        </Body>
-        {notes ? <Body tone="clay">{notes}</Body> : null}
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
-        {sides.filter((w) => !w.open).map((w) => (
-          <LengthField key={w.index} label={wallName(w.index)} value={Math.round(w.length)} market={market} style={{ flexGrow: 1, flexBasis: 140 }}
-            onChange={(mm) => (mm > 20000 ? `Use ${formatLength(20000, market)} or less.` : save(setWallLength(room, w.index, mm), 'That length does not work with the other walls or openings.'))} />
-        ))}
-        <LengthField label="Ceiling height" value={room.height} market={market} style={{ flexGrow: 1, flexBasis: 140 }}
-          onChange={(mm) => (mm < 2200 || mm > 5000 || room.openings.some((o) => o.sill + o.height > mm) ? `Use ${formatLength(2200, market)} to ${formatLength(5000, market)}, above every opening.` : save({ ...room, height: mm }, ''))} />
-      </View>
-
-      <View style={{ gap: 14 }}>
-        <Title size={24} level={2}>Doors and windows</Title>
-        <Body tone="soft">Choose a wall here or tap it on the plan, then add what is on it.</Body>
-        <View style={styles.row}><Choice label="Wall" value={String(wall.index)} onChange={(v) => setPicked(Number(v))} options={sides.filter((w) => !w.open).map((w) => ({ value: String(w.index), label: wallName(w.index).slice(5) }))} /></View>
-        <View style={styles.row}>{(['door', 'window', 'opening'] as const).map((k) => <Button key={k} small kind="line" label={`Add ${NAMES[k].toLowerCase()}`} onPress={() => add(k)} />)}</View>
-        {message ? <Body tone="clay">{message}</Body> : null}
-        {room.openings.map((o) => (
-          <Card key={o.id}>
-            <View style={[styles.row, { justifyContent: 'space-between' }]}>
-              <Title size={20} level={3}>{NAMES[o.kind]}, {wallName(o.wall)}</Title>
-              <Button small kind="line" label="Remove" hint={`Removes the ${NAMES[o.kind].toLowerCase()} on ${wallName(o.wall)}`} onPress={() => update(design.id, { room: { ...room, openings: room.openings.filter((x) => x.id !== o.id) } })} />
+      {tab === 'walls' ? (
+        <>
+          <Body tone="soft" size={14}>
+            {room.source === 'scan' ? 'Scans can be a little out. Check the longest walls with a tape measure.' : room.source === 'sample' ? 'A made-up room, to show what a scan gives you. Dashed shapes are the old kitchen.' : 'Drag a wall on the plan, or type its exact length.'}
+          </Body>
+          <View style={styles.fields}>
+            {sides.filter((w) => !w.open).map((w) => (
+              <LengthField key={w.index} label={wallName(w.index)} value={Math.round(w.length)} market={market} style={{ flexGrow: 1, flexBasis: 130 }}
+                onChange={(mm) => (mm > 20000 ? `Use ${formatLength(20000, market)} or less.` : save(setWallLength(room, w.index, mm), 'That length does not work with the other walls or openings.'))} />
+            ))}
+            <LengthField label="Ceiling height" value={room.height} market={market} style={{ flexGrow: 1, flexBasis: 130 }}
+              onChange={(mm) => (mm < 2200 || mm > 5000 || room.openings.some((o) => o.sill + o.height > mm) ? `Use ${formatLength(2200, market)} to ${formatLength(5000, market)}, above every opening.` : save({ ...room, height: mm }, ''))} />
+          </View>
+        </>
+      ) : (
+        <>
+          <Choice label="Wall" value={String(wall.index)} onChange={(v) => setPicked(Number(v))} options={sides.filter((w) => !w.open).map((w) => ({ value: String(w.index), label: sides.length > 6 ? wallName(w.index).slice(5) : wallName(w.index) }))} />
+          <Group>{(['door', 'window', 'opening'] as const).map((k) => <Row key={k} icon="plus" name={`Add ${NAMES[k].toLowerCase()}`} value={wallName(wall.index)} end="next" onPress={() => add(k)} />)}</Group>
+          {room.openings.map((o) => (
+            <View key={o.id} style={{ backgroundColor: C.stone, borderRadius: 18, padding: 14, gap: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Title size={22} level={2}>{NAMES[o.kind]}, {wallName(o.wall)}</Title>
+                <IconButton icon="trash" label={`Remove the ${NAMES[o.kind].toLowerCase()} on ${wallName(o.wall)}`} onPress={() => save({ ...room, openings: room.openings.filter((x) => x.id !== o.id) }, '')} />
+              </View>
+              <View style={styles.fields}>
+                <LengthField label="Width" value={o.width} market={market} style={{ flex: 1, minWidth: 120 }} onChange={(width) => save(updateOpening(room, o.id, { width }), 'It does not fit on the wall at that width.')} />
+                <LengthField label="From the wall’s start" value={o.offset} market={market} style={{ flex: 1, minWidth: 120 }} onChange={(offset) => save(updateOpening(room, o.id, { offset }), 'It does not fit there.')} />
+              </View>
             </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-              <LengthField label="Width" value={o.width} market={market} style={{ flex: 1, minWidth: 120 }} onChange={(width) => save(updateOpening(room, o.id, { width }), 'It does not fit on the wall at that width.')} />
-              <LengthField label="From the wall’s start" value={o.offset} market={market} style={{ flex: 1, minWidth: 120 }} onChange={(offset) => save(updateOpening(room, o.id, { offset }), 'It does not fit there.')} />
-            </View>
-          </Card>
-        ))}
-        {room.openings.length ? <Body tone="soft" size={13}>A wall starts at the end you reach first going clockwise around the plan.</Body> : null}
-      </View>
+          ))}
+          {room.openings.length ? <Body tone="soft" size={13}>A wall starts at the end you reach first going clockwise around the plan.</Body> : null}
+        </>
+      )}
     </Workspace>
   )
 }

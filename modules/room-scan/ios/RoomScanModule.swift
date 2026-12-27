@@ -1,3 +1,4 @@
+import ARKit
 import AVFoundation
 import ExpoModulesCore
 import RoomPlan
@@ -32,6 +33,39 @@ public class RoomScanModule: Module {
             return
           }
           self.present(promise)
+        }
+      }
+    }
+    .runOnQueue(.main)
+
+    // True on any iPhone or iPad that can place things in a room. LiDAR is not needed.
+    Function("canTapeOut") { () -> Bool in
+      ARWorldTrackingConfiguration.isSupported
+    }
+
+    // Shows a design at full size through the camera. Resolves when the person closes it.
+    AsyncFunction("tapeOut") { (json: String, promise: Promise) in
+      guard ARWorldTrackingConfiguration.isSupported else {
+        promise.reject("ERR_TAPE_UNSUPPORTED", "This device cannot show the kitchen in your room.")
+        return
+      }
+      guard let plan = try? JSONDecoder().decode(TapeOutPlan.self, from: Data(json.utf8)) else {
+        promise.reject("ERR_TAPE_PLAN", "The design could not be read.")
+        return
+      }
+      AVCaptureDevice.requestAccess(for: .video) { granted in
+        DispatchQueue.main.async {
+          guard granted else {
+            promise.reject("ERR_SCAN_CAMERA", "Camera access is off for TESANORI Kitchen. Turn it on in Settings.")
+            return
+          }
+          guard let host = self.appContext?.utilities?.currentViewController() else {
+            promise.reject("ERR_TAPE_PRESENT", "The camera view could not be opened.")
+            return
+          }
+          let viewer = TapeOutViewController(plan: plan) { promise.resolve(nil) }
+          viewer.modalPresentationStyle = .fullScreen
+          host.present(viewer, animated: true)
         }
       }
     }

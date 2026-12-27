@@ -33,6 +33,8 @@ export interface Room {
   openings: Opening[]
   existing: Existing[]
   source: 'scan' | 'measured' | 'sample'
+  /** How far the plan's top-left corner has moved since the room was made, so freestanding items stay put. */
+  origin?: Point
 }
 export interface Wall {
   index: number
@@ -118,7 +120,56 @@ export function setWallLength(room: Room, index: number, length: number): Room |
   const lengths = walls(next)
   if (next.openings.some((o) => o.offset + o.width > lengths[o.wall]!.length + 1)) return null
   const shift = bounds(moved)
-  return { ...next, existing: room.existing.map((e) => ({ ...e, x: e.x - shift.minX, y: e.y - shift.minY })) }
+  return shifted(next, room, shift)
+}
+
+function shifted(next: Room, room: Room, shift: { minX: number; minY: number }): Room {
+  const origin = { x: (room.origin?.x ?? 0) + shift.minX, y: (room.origin?.y ?? 0) + shift.minY }
+  return { ...next, origin, existing: room.existing.map((e) => ({ ...e, x: e.x - shift.minX, y: e.y - shift.minY })) }
+}
+
+/**
+ * Pushes a wall out (positive) or in, sliding its ends along the walls it meets. Doors and windows stay
+ * where they physically are. `step` rounds the length of the wall leading to it. Null when it cannot move that far.
+ */
+export function moveWall(room: Room, index: number, out: number, step = 1): Room | null {
+  const sides = walls(room)
+  const count = sides.length
+  const wall = sides[index]
+  if (!wall) return null
+  const before = sides[(index + count - 1) % count]!
+  const after = sides[(index + 1) % count]!
+  const [lead, trail] = [before, after].map((w) => w.d.x * wall.n.x + w.d.y * wall.n.y) as [number, number]
+  if (Math.abs(lead) < 0.2 || Math.abs(trail) < 0.2) return null
+  const slide = Math.round((before.length - out / lead) / step) * step - before.length
+  const push = slide * lead
+  const moved = room.corners.map((p, i) => {
+    if (i === index) return { x: p.x + before.d.x * slide, y: p.y + before.d.y * slide }
+    if (i === (index + 1) % count) return { x: p.x + (after.d.x * push) / trail, y: p.y + (after.d.y * push) / trail }
+    return p
+  })
+  const corners = normalise(moved)
+  if (!isValidOutline(corners)) return null
+  const next = shifted({ ...room, corners }, room, bounds(moved))
+  const openings = room.openings.map((o) => ({ ...o, offset: keepPlace(room, next, o.wall, o.offset) }))
+  const lengths = walls(next)
+  if (openings.some((o) => o.offset < -1 || o.offset + o.width > lengths[o.wall]!.length + 1)) return null
+  return { ...next, openings: openings.map((o) => ({ ...o, offset: Math.max(0, o.offset) })) }
+}
+
+/** The offset on the same wall of a changed room that leaves something in the same real place. */
+export function keepPlace(before: Room, after: Room, index: number, offset: number) {
+  const from = walls(before)[index]!
+  const to = walls(after)[index]!
+  const x = from.a.x + from.d.x * offset + (before.origin?.x ?? 0) - (after.origin?.x ?? 0)
+  const y = from.a.y + from.d.y * offset + (before.origin?.y ?? 0) - (after.origin?.y ?? 0)
+  return Math.round((x - to.a.x) * to.d.x + (y - to.a.y) * to.d.y)
+}
+
+/** Floor and wall area in square millimetres. Walls exclude open sides, doors and windows. */
+export function areas(room: Room) {
+  const built = walls(room).filter((w) => !w.open).reduce((sum, w) => sum + w.length * room.height, 0)
+  return { floor: signedArea(room.corners), wall: built - room.openings.reduce((sum, o) => sum + o.width * o.height, 0) }
 }
 
 export function normalise(points: Point[]) {
