@@ -1,9 +1,10 @@
-import { useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { bestTurn, cropped, planDrawing, spaceDrawing } from '../../core/drawing'
 import { checks, worktopLength, type Design } from '../../core/layout'
 import { decorLabel, finishName, materials } from '../../core/materials'
+import { decisions } from '../../core/progress'
 import { contactErrors, quoteText, schedule, type Contact } from '../../core/quote'
 import { formatLength, formatWidth, MARKETS } from '../../core/units'
 import { designLink } from '../../share'
@@ -21,6 +22,9 @@ export default function QuoteScreen() {
 
 function Quote({ design }: { design: Design }) {
   const { market, room, items } = design
+  const { update } = useStore()
+  const choices = decisions(design)
+  const open = choices.filter((d) => !d.sure).length
   const [view, setView] = useState<'plan' | 'space'>('space')
   const [shown, setShown] = useState<'items' | 'materials' | null>(null)
   const [contact, setContact] = useState<Contact>({ name: '', email: '', phone: '', location: '', project: room.existing.length ? 'Renovation' : 'New kitchen', message: '' })
@@ -41,6 +45,7 @@ function Quote({ design }: { design: Design }) {
     try {
       const text = quoteText(design, contact)
       const sent: Sent = how === 'email' ? await sendByEmail(design, contact.name, text) : await sendByWhatsApp(`${text}\n\nOpen this design: ${designLink(design)}`)
+      if (sent !== 'cancelled') update(design.id, { asked: new Date().toISOString() })
       if (sent === 'sent') setResult({ text: 'Your request is on its way. We reply by email.' })
       if (sent === 'opened') setResult({ text: `Your request is ready in ${how === 'email' ? 'your email app' : 'WhatsApp'}. Press send there to finish.` })
     } catch {
@@ -76,6 +81,7 @@ function Quote({ design }: { design: Design }) {
         {items.length ? <Row name="Materials" value={finishName(design.finish)} end={shown === 'materials' ? 'down' : 'next'} onPress={() => setShown(shown === 'materials' ? null : 'materials')} /> : null}
         {shown === 'materials' ? needs.boards.map((b) => <Row key={b.use} name={b.use} note={`Egger ${decorLabel(b.code)}`} value={`${b.area.toFixed(1)} m²`} />) : null}
         {shown === 'materials' ? needs.fittings.map((f) => <Row key={f.name} name={f.name} value={`${f.count}${f.unit}`} />) : null}
+        {items.length ? <Row name={open ? `${open} of ${choices.length} choices not confirmed yet` : 'All choices confirmed'} note={open ? 'You can still ask for a quote.' : undefined} onPress={() => router.push({ pathname: '/board/[id]', params: { id: design.id } })} /> : null}
         <Row name="Worktop" value={formatLength(worktopLength(market, items), market)} />
       </Group>
       <View style={{ gap: 16 }}>

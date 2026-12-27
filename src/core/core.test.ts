@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { catalogue } from './catalog'
 import { DECORS, decorPage, hingeFor, LIFTS, liftsFor, materials, presetFinish, PRESETS, slotDecors } from './materials'
-import { backToFront, bestTurn, hit, planDrawing, quoteHtml, spaceDrawing } from './drawing'
+import { backToFront, bestTurn, hit, planDrawing, quoteHtml, spaceDrawing, wallDrawing, wallsToShow } from './drawing'
 import { addItem, blocksDoor, carryItems, checks, dragItem, duplicateItem, footprint, gaps, islandGap, pack, problem, setGap, suggest, tapeOut, type Design, type Item } from './layout'
 import { contactErrors, quoteText, schedule } from './quote'
 import { addOpening, areas, bounds, isValidOutline, moveWall, setWallLength, shapeRoom, updateOpening, walls } from './room'
 import { SAMPLE_SCAN } from './sample'
 import { roomFromScan, type RawScan } from './scan'
+import { decisions, steps } from './progress'
 import { fromCode, toCode } from './share'
 import { starters } from './starters'
 import { formatArea, formatLength, formatWidth, parseLength, type Market } from './units'
@@ -427,5 +428,42 @@ describe('tapping the 3D picture', () => {
       }
     expect([...seen].sort()).toEqual(['lower', 'splashback', 'upper', 'worktop'])
     expect(hit(picture, { x: picture.box.x - 500, y: picture.box.y - 500 })).toBeNull()
+  })
+})
+
+describe('wall drawings and progress', () => {
+  const s = starters('NG').find((x) => x.items.some((i) => i.kind === 'drawers')) ?? starters('NG')[0]!
+  const design: Design = { id: 'd', name: 'Test', market: 'NG', room: s.room, items: s.items, finish: s.finish, notes: '', updated: '' }
+  it('draws every cabinet on its wall, inside the wall', () => {
+    for (const market of ['NG', 'US'] as const) for (const k of starters(market)) for (const w of wallsToShow(k)) {
+      const { shapes, box } = wallDrawing({ room: k.room, items: k.items, market, finish: k.finish }, w)
+      const length = walls(k.room)[w]!.length
+      const drawn = shapes.flatMap((x) => (x.t === 'poly' && x.id ? [x] : []))
+      expect(new Set(drawn.map((x) => x.id))).toEqual(new Set(k.items.filter((i) => i.wall === w).map((i) => i.id)))
+      for (const p of drawn.flatMap((x) => x.pts)) {
+        expect(p.x).toBeGreaterThanOrEqual(-1)
+        expect(p.x).toBeLessThanOrEqual(length + 1)
+      }
+      for (const x of shapes) if (x.t === 'text') {
+        expect(x.x).toBeGreaterThan(box.x)
+        expect(x.y).toBeLessThan(box.y + box.height)
+      }
+    }
+  })
+  it('finds the worktop when it is tapped on a wall', () => {
+    const w = wallsToShow(design)[0]!
+    const base = design.items.find((i) => i.wall === w && i.kind !== 'wall' && i.kind !== 'hood' && i.kind !== 'fridge' && i.kind !== 'larder')!
+    expect(hit(wallDrawing(design, w), { x: base.offset + 100, y: -885 })).toEqual({ id: base.id, slot: 'worktop' })
+  })
+  it('opens a confirmed choice again when it is changed', () => {
+    const sure = Object.fromEntries(decisions(design).map((d) => [d.key, design.finish[d.key]]))
+    const done = { ...design, sure }
+    expect(steps(done).find((x) => x.key === 'materials')!.done).toBe(true)
+    const changed = { ...done, finish: { ...done.finish, lower: 'U999' } }
+    expect(decisions(changed).filter((d) => !d.sure).map((d) => d.key)).toEqual(['lower'])
+  })
+  it('asks for the walls of a finished kitchen before anything else', () => {
+    expect(steps(design).find((x) => !x.done)!.key).toBe('room')
+    expect(steps({ ...design, room: { ...design.room, source: 'measured' } }).find((x) => !x.done)!.key).toBe('materials')
   })
 })

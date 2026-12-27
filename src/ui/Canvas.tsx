@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { View, type GestureResponderEvent } from 'react-native'
-import { hit, planDrawing, spaceDrawing, type Drawing, type Scene } from '../core/drawing'
+import { hit, planDrawing, spaceDrawing, wallDrawing, type Drawing, type Scene } from '../core/drawing'
 import { carryItems, dragItem, footprint, problem, type Item } from '../core/layout'
 import type { Slot } from '../core/materials'
 import { distanceToSegment, insideOutline, moveWall, walls, type Point, type Room } from '../core/room'
@@ -110,6 +110,27 @@ export function PlanCanvas(props: PlanProps) {
       onResponderTerminate={cancel}
     >
       <DrawingView drawing={drawing} label="Kitchen floor plan" />
+    </View>
+  )
+}
+
+/** One wall seen straight on. Tap a cabinet, worktop or splashback to change it. */
+export function WallCanvas({ scene, wall, onTap, dock }: { scene: Scene; wall: number; onTap: (tapped: Tapped | null) => void; dock?: ReactNode }) {
+  const [size, setSize] = useState({ width: 1, height: 1 })
+  const drawing = useMemo(() => wallDrawing(scene, wall, { sheet: 'green' }), [scene, wall])
+  const { box } = drawing
+  const scale = Math.min(size.width / box.width, size.height / box.height)
+  return (
+    <View style={{ flex: 1 }} onLayout={(e) => setSize(e.nativeEvent.layout)}>
+      <View
+        testID="wall"
+        style={{ flex: 1, userSelect: 'none' } as object}
+        onStartShouldSetResponder={() => true}
+        onResponderRelease={({ nativeEvent: e }) => onTap(hit(drawing, { x: box.x + (e.locationX - (size.width - box.width * scale) / 2) / scale, y: box.y + (e.locationY - (size.height - box.height * scale) / 2) / scale }))}
+      >
+        <DrawingView drawing={drawing} label="Wall seen from the front" />
+      </View>
+      {dock ? <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', pointerEvents: 'box-none' }}>{dock}</View> : null}
     </View>
   )
 }

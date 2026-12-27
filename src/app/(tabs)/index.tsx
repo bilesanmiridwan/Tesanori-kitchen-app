@@ -15,6 +15,7 @@ import { Icon } from '../../ui/Icon'
 import { Body, Button, C, F, Field, Group, Notice, Row, Title } from '../../ui/kit'
 import { Popup, TabPage } from '../../ui/Screen'
 import { StarterCard } from '../../ui/Starters'
+import { Steps } from '../../ui/Steps'
 
 export default function Kitchens() {
   const { ready, market, designs, update, remove } = useStore()
@@ -69,6 +70,7 @@ export default function Kitchens() {
           {note ? <Notice>{note}</Notice> : null}
           <Group>
             <Row icon="share" name="Share" note="Send a link to this kitchen." onPress={() => share(menu.design)} />
+            <Row icon="colours" name="Materials" note="Confirm or change what it is made of." onPress={() => { close(); router.push({ pathname: '/board/[id]', params: { id: menu.design.id } }) }} />
             <Row icon="edit" name="Rename" onPress={() => setMenu({ ...menu, step: 'rename' })} />
             <Row icon="trash" name="Delete" onPress={() => setMenu({ ...menu, step: 'delete' })} />
           </Group>
@@ -116,7 +118,8 @@ function Saved({ design, big, onMore }: { design: Design; big?: boolean; onMore:
           <Text numberOfLines={1} style={{ fontFamily: F.sans, fontSize: 13, lineHeight: 18, color: C.sage }}>{big ? `${MARKETS[design.market].name}, ` : ''}{design.items.length} {design.items.length === 1 ? 'item' : 'items'}</Text>
         </View>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`More for ${design.name}`} onPress={onMore} style={{ position: 'absolute', right: big ? 10 : 4, bottom: big ? 18 : 10, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name="more" color={C.paper} /></Pressable>
+      {big ? <Steps design={design} /> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={`More for ${design.name}`} onPress={onMore} style={{ position: 'absolute', right: big ? 10 : 4, ...(big ? { top: 258 } : { bottom: 10 }), width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name="more" color={C.paper} /></Pressable>
     </View>
   )
 }

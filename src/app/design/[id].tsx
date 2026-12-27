@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { catalogue, type ItemKind } from '../../core/catalog'
-import { bestTurn, itemDrawing, type Scene } from '../../core/drawing'
+import { bestTurn, itemDrawing, wallsToShow, type Scene } from '../../core/drawing'
 import { addItem, checks, duplicateItem, gaps, problem, setGap, suggest, type Design, type Item, type Side } from '../../core/layout'
 import type { Finish, Slot } from '../../core/materials'
 import { wallName } from '../../core/room'
@@ -10,7 +10,7 @@ import { formatLength, formatWidth } from '../../core/units'
 import { canTapeOut, showInRoom } from '../../scanner'
 import { useHistory, useStore } from '../../state/store'
 import { shareDesign } from '../../share'
-import { PlanCanvas, SpaceCanvas, type Tapped } from '../../ui/Canvas'
+import { PlanCanvas, SpaceCanvas, WallCanvas, type Tapped } from '../../ui/Canvas'
 import { DrawingView } from '../../ui/DrawingView'
 import { Body, Button, C, Chip, Choice, F, Group, IconButton, LengthField, Notice, Row, styles, Title } from '../../ui/kit'
 import { Boards, Fittings, QuickBoards } from '../../ui/Finishes'
@@ -32,7 +32,7 @@ function Editor({ design }: { design: Design }) {
   const { room, market, items, finish } = design
   const spec = catalogue(market)
   const history = useHistory(items, (next) => update(design.id, { items: next }))
-  const [mode, setMode] = useState<'plan' | 'space'>(items.length ? 'space' : 'plan')
+  const [mode, setMode] = useState<'plan' | 'space' | 'wall'>(items.length ? 'space' : 'plan')
   const [selected, setSelected] = useState<string | null>(null)
   const [wall, setWall] = useState<number | null>(null)
   const [tab, setTab] = useState<Tab>('cabinets')
@@ -41,6 +41,9 @@ function Editor({ design }: { design: Design }) {
   const [boards, setBoards] = useState<Slot>('lower')
   const [tapped, setTapped] = useState<Tapped | null>(null)
   const scene = useMemo<Scene>(() => ({ room, items, market, finish, selected, selectedWall: mode === 'plan' ? wall : null }), [room, items, market, finish, selected, wall, mode])
+  const sides = wallsToShow(design)
+  const [side, setSide] = useState(0)
+  const facing = sides[side % sides.length]
   const advice = useMemo(() => checks(room, market, items), [room, market, items])
   const item = items.find((i) => i.id === selected)
 
@@ -99,6 +102,7 @@ function Editor({ design }: { design: Design }) {
     }
   }
 
+  const dock = tapped?.slot ? <QuickBoards key={tapped.slot} slot={tapped.slot} finish={finish} onChange={(next) => update(design.id, { finish: next })} onMore={() => { setBoards(tapped.slot!); setSelected(null); setTapped(null); setTab('colours') }} /> : null
   const tools: Tool<Tab>[] = [
     { key: 'cabinets', label: 'Cabinets', icon: 'cabinets' },
     { key: 'colours', label: 'Colours', icon: 'colours' },
@@ -110,12 +114,13 @@ function Editor({ design }: { design: Design }) {
       title={design.name}
       onBack={() => router.dismissTo('/')}
       next={{ label: 'Quote', onPress: () => router.push({ pathname: '/quote/[id]', params: { id: design.id } }) }}
-      canvas={mode === 'plan' ? <PlanCanvas scene={scene} onSelect={pick} onSelectWall={setWall} onMove={replace} /> : <SpaceCanvas scene={scene} view={view} onView={setView} onTap={tap} dock={tapped?.slot ? <QuickBoards key={tapped.slot} slot={tapped.slot} finish={finish} onChange={(next) => update(design.id, { finish: next })} onMore={() => { setBoards(tapped.slot!); setSelected(null); setTapped(null); setTab('colours') }} /> : null} />}
+      canvas={mode === 'plan' ? <PlanCanvas scene={scene} onSelect={pick} onSelectWall={setWall} onMove={replace} /> : mode === 'wall' && facing !== undefined ? <WallCanvas scene={scene} wall={facing} onTap={tap} dock={dock} /> : <SpaceCanvas scene={scene} view={view} onView={setView} onTap={tap} dock={dock} />}
       floating={
         <>
-          <View style={{ width: 118 }}><Choice light label="View" value={mode} onChange={(next) => { setMode(next); setTapped(null) }} options={[{ value: 'plan', label: 'Plan' }, { value: 'space', label: '3D' }]} /></View>
+          <View style={{ width: 146 }}><Choice light label="View" value={mode} onChange={(next) => { setMode(next); setTapped(null) }} options={[{ value: 'plan', label: 'Plan' }, { value: 'space', label: '3D' }, { value: 'wall', label: 'Wall' }]} /></View>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {mode === 'space' ? <IconButton light icon="turn" label="Turn" hint="Turns the room a quarter" onPress={() => { setTapped(null); setView((v) => ({ ...v, turn: v.turn + 90 })) }} /> : null}
+            {mode === 'wall' && sides.length > 1 ? <IconButton light icon="next" label="Next wall" onPress={() => { setTapped(null); setSelected(null); setSide((s) => (s + 1) % sides.length) }} /> : null}
             <IconButton light icon="undo" label="Undo" disabled={!history.canUndo} onPress={history.undo} />
             <IconButton light icon="redo" label="Redo" disabled={!history.canRedo} onPress={history.redo} />
             <IconButton light icon="share" label="Share" hint="Sends a link to this kitchen" onPress={share} />
@@ -156,7 +161,7 @@ function Editor({ design }: { design: Design }) {
 
       {!item && tab === 'cabinets' ? (
         <>
-          <Body tone="soft" size={14}>{mode === 'space' ? 'Tap a cabinet below to add it. Tap anything in the picture to change it.' : wall === null ? 'Tap a cabinet to add it. Tap a wall on the plan first to choose where it goes.' : `New cabinets go on ${wallName(wall)} when there is space.`}</Body>
+          <Body tone="soft" size={14}>{mode !== 'plan' ? 'Tap a cabinet below to add it. Tap anything in the picture to change it.' : wall === null ? 'Tap a cabinet to add it. Tap a wall on the plan first to choose where it goes.' : `New cabinets go on ${wallName(wall)} when there is space.`}</Body>
           <Catalogue market={market} finish={finish} onAdd={add} />
           <Group>
             <Row icon="wand" name="Suggest a layout" note="Arranges the cabinets for this room." onPress={() => commit(suggest(room, market))} />
@@ -165,7 +170,7 @@ function Editor({ design }: { design: Design }) {
           </Group>
         </>
       ) : null}
-      {!item && tab === 'colours' ? <Boards key={boards} start={boards} finish={finish} onChange={(next) => update(design.id, { finish: next })} /> : null}
+      {!item && tab === 'colours' ? <><Group><Row icon="materials" name="Your materials" note="See everything together, then confirm each choice." onPress={() => router.push({ pathname: '/board/[id]', params: { id: design.id } })} /></Group><Boards key={boards} start={boards} finish={finish} onChange={(next) => update(design.id, { finish: next })} /></> : null}
       {!item && tab === 'fittings' ? <Fittings finish={finish} market={market} onChange={(next) => update(design.id, { finish: next })} /> : null}
       {!item && tab === 'check' ? (
         <>
