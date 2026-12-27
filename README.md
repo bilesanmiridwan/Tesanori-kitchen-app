@@ -29,8 +29,18 @@ Designs are saved on the device only. There are no prices in the app: requests g
 
 **The Swift scanner and camera view have not been compiled or run yet.** It was written on Windows, which cannot build iPhone code. It needs an Apple Developer account, an Expo account and an iPhone Pro (12 Pro or later) with LiDAR. The camera view should work on iPhones without LiDAR too.
 
-    npx eas-cli@latest build --platform ios --profile development
+Build profiles are in `eas.json`:
 
-EAS asks to create its config the first time. Expo Go cannot scan: it does not contain our module.
+- `preview`: an app you install straight onto registered iPhones, for testing.
+- `production`: for TestFlight and the App Store.
+
+First time, from this folder:
+
+    npx eas-cli@latest login
+    npx eas-cli@latest init
+    npx eas-cli@latest device:create
+    npx eas-cli@latest build --platform ios --profile preview
+
+`device:create` gives a link to open on the iPhone, which registers it. The first build asks for your Apple sign-in to make the certificates. Turn on Developer Mode on the iPhone (Settings, Privacy & Security) before opening the app. Expo Go cannot scan: it does not contain our module.
 
 Test on the phone first: cancel a scan, finish a scan, refuse camera access, scan an L-shaped room, and compare the wall lengths with a tape measure. Then open See it in my room, mark both ends of the wall it names, and check that the boxes stand against the right walls.
