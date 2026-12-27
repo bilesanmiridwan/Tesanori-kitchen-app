@@ -25,6 +25,10 @@ export interface Design {
   finish: Finish
   notes: string
   updated: string
+  /** The value each material had when the person confirmed it. */
+  sure?: Partial<Record<keyof Finish, string>>
+  /** When a quote request was last opened in email or WhatsApp. */
+  asked?: string
 }
 /** A placed item as a rectangle on plan: back-left corner, axes and size. */
 export interface Footprint {

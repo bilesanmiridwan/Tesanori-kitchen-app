@@ -1,6 +1,7 @@
 import { catalogue } from './catalog'
 import { checks, worktopLength, type Design } from './layout'
 import { decorLabel, finishName, materials } from './materials'
+import { decisions } from './progress'
 import { areas, wallName, walls } from './room'
 import { formatArea, formatLength, formatWidth, MARKETS } from './units'
 
@@ -37,23 +38,32 @@ export function schedule(design: Design) {
 
 /** The full request as plain text: enough to redraw the room without the app. */
 export function quoteText(design: Design, contact: Contact): string {
-  const { market, room } = design
-  const len = (mm: number) => formatLength(mm, market)
-  const spec = catalogue(market)
-  const { finish } = design
-  const needs = materials(design)
-  const source = { scan: 'iPhone scan, checked by the customer', measured: 'Measured by the customer', sample: 'SAMPLE ROOM (not a real kitchen)' }[room.source]
-  const sides = walls(room)
   return [
     'TESANORI KITCHEN: QUOTE REQUEST',
     '',
     `Name: ${contact.name.trim()}`,
     `Email: ${contact.email.trim()}`,
     ...(contact.phone.trim() ? [`Phone: ${contact.phone.trim()}`] : []),
-    `Location: ${contact.location.trim()} (${MARKETS[market].name})`,
+    `Location: ${contact.location.trim()} (${MARKETS[design.market].name})`,
     `Project: ${contact.project}`,
-    `Quote currency: ${MARKETS[market].currency}`,
+    `Quote currency: ${MARKETS[design.market].currency}`,
+    ...(contact.message.trim() ? ['', 'MESSAGE', contact.message.trim()] : []),
     '',
+    specText(design),
+  ].join('\n')
+}
+
+/** The room, cabinets and materials in words, for a quote or for the person's own records. */
+export function specText(design: Design): string {
+  const { market, room } = design
+  const len = (mm: number) => formatLength(mm, market)
+  const spec = catalogue(market)
+  const { finish } = design
+  const needs = materials(design)
+  const open = decisions(design).filter((d) => !d.sure).map((d) => d.label.toLowerCase())
+  const source = { scan: 'iPhone scan, checked by the customer', measured: 'Measured by the customer', sample: 'SAMPLE ROOM (not a real kitchen)' }[room.source]
+  const sides = walls(room)
+  return [
     `ROOM (${source})`,
     `Ceiling: ${len(room.height)}`,
     `Floor area: ${formatArea(areas(room).floor, market)}`,
@@ -77,8 +87,8 @@ export function quoteText(design: Design, contact: Contact): string {
     `Worktop look: ${decorLabel(finish.worktop)} (worktop type to be confirmed)`,
     `Splashback: ${decorLabel(finish.splashback)}`,
     `Opening: ${finish.opening === 'push' ? 'push to open, no handles (Blum TIP-ON)' : 'handles, to be chosen'}`,
+    open.length ? `Still open: ${open.join(', ')}` : 'All choices confirmed by the customer',
     ...(design.items.length ? ['', 'MATERIALS (estimate, before cutting waste)', ...needs.boards.map((b) => `${b.use}: ${b.area.toFixed(1)} m² of ${decorLabel(b.code)}`), ...needs.fittings.map((f) => `${f.name}: ${f.count}${f.unit}`)] : []),
-    ...(contact.message.trim() ? ['', 'MESSAGE', contact.message.trim()] : []),
     ...(checks(room, market, design.items).length ? ['', 'PLANNING NOTES', ...checks(room, market, design.items).map((c) => c.text)] : []),
     '',
     'Sizes are for planning. A site measure is needed before anything is made.',

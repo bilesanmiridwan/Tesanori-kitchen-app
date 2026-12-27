@@ -17,11 +17,13 @@ Scan or measure a kitchen, design a new one, and ask TESANORI Studios for a quot
 ## How it is put together
 
 - `src/core`: rooms, scan conversion, cabinets, fit checks, layout suggestions, drawings and the quote text. Plain TypeScript in millimetres, no React. Tests are in `core.test.ts`.
-- `src/app`: the screens (Expo Router). Home, Measure, Room, Design, Quote.
+- `src/app`: the screens (Expo Router). Home, New kitchen, Measure, Room, Design, Materials board, Quote, and Open for shared links.
 - `src/ui`: the TESANORI look and the app frame. `kit.tsx` has the colours, type and controls, `Brand.tsx` the seal and title, `Icon.tsx` the icons, and `Screen.tsx` the frames: main tabs, drawing with a draggable sheet, forms and pop-ups.
 - `src/core/materials.ts`: the Egger boards and Blum fittings customers can choose, the palettes, and the materials estimate. The range was read from the supplier's website on 27 December 2026; update `DECORS`, `DRAWERS`, `HINGES` and `LIFTS` when it changes. Swatches are average colours, not pictures.
 - `modules/room-scan`: the iPhone scanner (Apple RoomPlan) and the full-size camera view (ARKit and RealityKit). Their data shapes are `RawScan` in `src/core/scan.ts` and `TapeOut` in `src/core/layout.ts`; keep both sides in step.
 - `src/send.ts`: sends the request by email (with a PDF on iPhone) or WhatsApp.
+- `src/spec.ts`: saves the plan, 3D picture, wall drawings and materials as a PDF.
+- `src/core/progress.ts`: the steps from room to quote, and which materials the customer has confirmed.
 
 Designs are saved on the device only. There are no prices in the app: requests go to the studio to price.
 

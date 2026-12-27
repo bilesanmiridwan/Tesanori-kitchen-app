@@ -35,7 +35,7 @@ export function Swatches({ options, chosen, onPick }: { options: Decor[]; chosen
   })
 }
 
-const withBoard = (finish: Finish, slot: Slot, code: string): Finish => ({ ...finish, [slot]: code, preset: finish[slot] === code ? finish.preset : null })
+export const withBoard = (finish: Finish, slot: Slot, code: string): Finish => ({ ...finish, [slot]: code, preset: finish[slot] === code ? finish.preset : null })
 
 /** A few boards for one part of the kitchen, shown over the 3D picture when that part is tapped. */
 export function QuickBoards({ slot, finish, onChange, onMore }: Props & { slot: Slot; onMore: () => void }) {
