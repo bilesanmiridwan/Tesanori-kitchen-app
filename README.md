@@ -18,6 +18,7 @@ Scan or measure a kitchen, design a new one, and ask TESANORI Studios for a quot
 
 - `src/core`: rooms, scan conversion, cabinets, fit checks, layout suggestions, drawings and the quote text. Plain TypeScript in millimetres, no React. Tests are in `core.test.ts`.
 - `src/app`: the screens (Expo Router). Home, Measure, Room, Design, Quote.
+- `src/ui`: the TESANORI look. `kit.tsx` has the colours, type and controls; `Brand.tsx` has the seal, ornament, corner marks and the drawing-to-render picture. They follow tesanori.com and its Figma file: white-line drawings on deep green, mist and paper fields, hairlines instead of boxes, terracotta for the main action.
 - `src/core/materials.ts`: the Egger boards and Blum fittings customers can choose, the palettes, and the materials estimate. The range was read from the supplier's website on 27 December 2026; update `DECORS`, `DRAWERS`, `HINGES` and `LIFTS` when it changes. Swatches are average colours, not pictures.
 - `modules/room-scan`: the iPhone scanner (Apple RoomPlan) and the full-size camera view (ARKit and RealityKit). Their data shapes are `RawScan` in `src/core/scan.ts` and `TapeOut` in `src/core/layout.ts`; keep both sides in step.
 - `src/send.ts`: sends the request by email (with a PDF on iPhone) or WhatsApp.

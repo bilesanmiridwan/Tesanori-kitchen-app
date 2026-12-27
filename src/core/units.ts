@@ -11,10 +11,10 @@ const INCH = 25.4
 function fraction(eighths: number) {
   if (eighths === 0) return ''
   const div = eighths % 4 === 0 ? 4 : eighths % 2 === 0 ? 2 : 1
-  return ` ${eighths / div}/${8 / div}`
+  return `-${eighths / div}/${8 / div}`
 }
 
-/** 3600 → "3600 mm" (NG) or 11′ 9 3/4″ (US, nearest 1/8 inch). */
+/** 3600 → "3600 mm" (NG) or 11′ 9-3/4″ (US, nearest 1/8 inch). */
 export function formatLength(mm: number, market: Market): string {
   if (market === 'NG') return `${Math.round(mm)} mm`
   const eighths = Math.round((mm / INCH) * 8)
@@ -31,7 +31,7 @@ export function formatWidth(mm: number, market: Market): string {
 
 /**
  * Reads what a person typed. NG: millimetres, or metres when the text says "m" or the number is under 20.
- * US: 12' 6 1/2", 12ft 6in, 150" or a bare number of inches. Returns null when it cannot be read.
+ * US: 12' 6-1/2", 12' 6 1/2", 12ft 6in, 150" or a bare number of inches. Returns null when it cannot be read.
  */
 export function parseLength(input: string, market: Market): number | null {
   const text = input.trim().toLowerCase().replace(/[′’]/g, "'").replace(/[″”]/g, '"').replace(/,/g, '')
@@ -52,7 +52,7 @@ export function parseLength(input: string, market: Market): number | null {
   }
   rest = rest.replace(/\s*(?:"|inches|in)$/, '').trim()
   if (!rest) return ft ? positive(feet * 12 * INCH) : null
-  const inch = /^(?:(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+))?|(\d+)\/(\d+))$/.exec(rest)
+  const inch = /^(?:(\d+(?:\.\d+)?)(?:[\s-]+(\d+)\/(\d+))?|(\d+)\/(\d+))$/.exec(rest)
   if (!inch) return null
   const top = Number(inch[2] ?? inch[4] ?? 0)
   const bottom = Number(inch[3] ?? inch[5] ?? 1)

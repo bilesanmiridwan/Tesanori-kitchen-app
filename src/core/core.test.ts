@@ -16,12 +16,12 @@ describe('units', () => {
   it('formats both markets', () => {
     expect(formatLength(3600, 'NG')).toBe('3600 mm')
     expect(formatLength(3658, 'US')).toBe('12′ 0″')
-    expect(formatLength(165, 'US')).toBe('6 1/2″')
+    expect(formatLength(165, 'US')).toBe('6-1/2″')
     expect(formatWidth(610, 'US')).toBe('24″')
   })
   it.each([
     ['3600', 'NG', 3600], ['3.6 m', 'NG', 3600], ['3.6', 'NG', 3600], ['360cm', 'NG', 3600], ['3,600 mm', 'NG', 3600],
-    [`12' 6"`, 'US', 3810], ['12ft 6in', 'US', 3810], ['12′ 6 1/2″', 'US', 3823], ['150', 'US', 3810], ['6 1/2', 'US', 165], ["12'", 'US', 3658],
+    [`12' 6"`, 'US', 3810], ['12ft 6in', 'US', 3810], ['12′ 6 1/2″', 'US', 3823], ['150', 'US', 3810], ['6 1/2', 'US', 165], ['12′ 6-1/2″', 'US', 3823], ['6-1/2', 'US', 165], ["12'", 'US', 3658],
     ['abc', 'NG', null], ['', 'US', null], ['1/0', 'US', null], ['-5', 'NG', null], ['0', 'NG', null],
   ] as const)('reads %s (%s)', (text, market, mm) => expect(parseLength(text, market)).toBe(mm))
   it('reads back what it prints to within 2 mm', () => {

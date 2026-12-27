@@ -27,17 +27,24 @@ const CLAY = '#c66b45'
 const SAND = '#e6b896'
 const MIST = '#c9cfc4'
 
+/** Dark ink on paper for the quote PDF, or white line on green for the app, like the studio's project sheets. */
+const SHEETS = {
+  paper: { floor: '#fbfaf6', grid: '#e9e4d8', ink: INK, soft: SOFT, mark: CLAY, glass: '#ffffff', item: MIST, chosen: SAND, wrong: '#f3c9b8', tag: '#ffffff' },
+  green: { floor: '#3b5334', grid: '#48613f', ink: '#f2efe7', soft: '#b4c2ab', mark: '#ffb27e', glass: '#344a2e', item: '#516a48', chosen: '#ffb27e', wrong: '#8a4a33', tag: '#1c2a1d' },
+}
+
 function colours(f: Finish) {
   const lower = decor(f.lower).color
   return { lower, upper: decor(f.upper).color, worktop: decor(f.worktop).color, splashback: decor(f.splashback).color, handle: f.opening === 'push' ? null : luminance(lower) > 110 ? '#262622' : '#c9b27a' }
 }
 
 /** Scaled plan. All coordinates are room millimetres, so a touch maps straight back to the room. */
-export function planDrawing(scene: Scene, options: { existing?: boolean; labels?: boolean } = {}): Drawing {
+export function planDrawing(scene: Scene, options: { existing?: boolean; labels?: boolean; sheet?: keyof typeof SHEETS } = {}): Drawing {
   const { room, items, market } = scene
+  const look = SHEETS[options.sheet ?? 'paper']
   const { width, depth } = bounds(room.corners)
   const unit = Math.max(width, depth) / 100
-  const shapes: Shape[] = [{ t: 'poly', pts: room.corners, fill: '#fbfaf6' }]
+  const shapes: Shape[] = [{ t: 'poly', pts: room.corners, fill: look.floor }]
   const spec = catalogue(market)
   const palette = colours(scene.finish)
   // Floor tiles, 600 mm or 2 ft, to give a sense of scale.
@@ -46,7 +53,7 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
     const on = (k: number, t: number) => (axis === 'x' ? { x: k, y: t } : { x: t, y: k })
     for (let k = tile; k < (axis === 'x' ? width : depth); k += tile) {
       const hits = crossings(room.corners, axis, k)
-      for (let i = 0; i + 1 < hits.length; i += 2) shapes.push({ t: 'poly', pts: [on(k, hits[i]!), on(k, hits[i + 1]!)], open: true, stroke: '#e9e4d8', sw: unit * 0.2 })
+      for (let i = 0; i + 1 < hits.length; i += 2) shapes.push({ t: 'poly', pts: [on(k, hits[i]!), on(k, hits[i + 1]!)], open: true, stroke: look.grid, sw: unit * 0.2 })
     }
   }
 
@@ -59,34 +66,34 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
     const turnsOut = (a: Point, b: Point) => a.x * b.y - a.y * b.x > 0
     const lead = turnsOut(sides[(w.index + sides.length - 1) % sides.length]!.d, w.d) ? thick : 0
     const tail = turnsOut(w.d, sides[(w.index + 1) % sides.length]!.d) ? thick : 0
-    if (w.open) shapes.push({ t: 'poly', pts: [at(0, 0), at(w.length, 0)], open: true, stroke: SOFT, sw: unit * 0.6, dash: `${unit * 2} ${unit * 1.5}` })
+    if (w.open) shapes.push({ t: 'poly', pts: [at(0, 0), at(w.length, 0)], open: true, stroke: look.soft, sw: unit * 0.6, dash: `${unit * 2} ${unit * 1.5}` })
     else {
       let from = -lead
       const holes = room.openings.filter((o) => o.wall === w.index).sort((a, b) => a.offset - b.offset)
-      const solid = (a: number, b: number) => b > a && shapes.push({ t: 'poly', pts: [at(a, -thick), at(b, -thick), at(b, 0), at(a, 0)], fill: on ? CLAY : INK })
+      const solid = (a: number, b: number) => b > a && shapes.push({ t: 'poly', pts: [at(a, -thick), at(b, -thick), at(b, 0), at(a, 0)], fill: on ? look.mark : look.ink })
       for (const o of holes) {
         solid(from, o.offset)
         from = o.offset + o.width
         if (o.kind === 'window') {
-          shapes.push({ t: 'poly', pts: [at(o.offset, -thick), at(from, -thick), at(from, 0), at(o.offset, 0)], fill: '#fff', stroke: INK, sw: unit * 0.25 })
-          shapes.push({ t: 'poly', pts: [at(o.offset, -thick / 2), at(from, -thick / 2)], open: true, stroke: INK, sw: unit * 0.25 })
+          shapes.push({ t: 'poly', pts: [at(o.offset, -thick), at(from, -thick), at(from, 0), at(o.offset, 0)], fill: look.glass, stroke: look.ink, sw: unit * 0.25 })
+          shapes.push({ t: 'poly', pts: [at(o.offset, -thick / 2), at(from, -thick / 2)], open: true, stroke: look.ink, sw: unit * 0.25 })
         }
         if (o.kind === 'door') {
           const arc = Array.from({ length: 13 }, (_, i) => (i / 12) * (Math.PI / 2)).map((a) => at(o.offset + Math.cos(a) * o.width, Math.sin(a) * o.width))
-          shapes.push({ t: 'poly', pts: [at(o.offset, 0), ...arc.reverse()], open: true, stroke: SOFT, sw: unit * 0.25 })
+          shapes.push({ t: 'poly', pts: [at(o.offset, 0), ...arc.reverse()], open: true, stroke: look.soft, sw: unit * 0.25 })
         }
       }
       solid(from, w.length + tail)
     }
     if (options.labels !== false) {
-      const color = on ? CLAY : INK
+      const color = on ? look.mark : look.ink
       let angle = (Math.atan2(w.d.y, w.d.x) * 180) / Math.PI
       if (angle > 90.5 || angle < -89.5) angle += 180
       const dimension = (from: number, to: number, away: number, size: number, text: string, bold = false) => {
         const t = -thick - unit * away
-        const wide = text.length * size * 0.56
+        const wide = text.length * size * 0.62 + unit * 1.6
         const middle = (from + to) / 2
-        const rule = { t: 'poly' as const, open: true, stroke: on ? CLAY : SOFT, sw: unit * 0.22 }
+        const rule = { t: 'poly' as const, open: true, stroke: on ? look.mark : look.soft, sw: unit * 0.22 }
         const room = to - from > wide + unit * 2
         if (room) {
           shapes.push({ ...rule, pts: [at(from, t), at(middle - wide / 2, t)] }, { ...rule, pts: [at(middle + wide / 2, t), at(to, t)] })
@@ -104,8 +111,8 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
   if (options.existing) for (const e of room.existing) {
     const a = (e.angle * Math.PI) / 180
     const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) => ({ x: e.x + (Math.cos(a) * s! * e.width - Math.sin(a) * t! * e.depth) / 2, y: e.y + (Math.sin(a) * s! * e.width + Math.cos(a) * t! * e.depth) / 2 }))
-    shapes.push({ t: 'poly', pts, stroke: SOFT, sw: unit * 0.3, dash: `${unit} ${unit * 0.8}` })
-    shapes.push({ t: 'text', x: e.x, y: e.y, size: unit * 2.4, text: e.kind, fill: SOFT })
+    shapes.push({ t: 'poly', pts, stroke: look.soft, sw: unit * 0.3, dash: `${unit} ${unit * 0.8}` })
+    shapes.push({ t: 'text', x: e.x, y: e.y, size: unit * 2.4, text: e.kind, fill: look.soft })
   }
   const order = [...items].sort((a, b) => spec[a.kind].z - spec[b.kind].z || Number(a.id === scene.selected) - Number(b.id === scene.selected))
   for (const item of order) {
@@ -116,14 +123,15 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
     const at = (s: number, t: number): Point => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
     shapes.push({
       t: 'poly', pts: f.corners,
-      fill: wrong ? '#f3c9b8' : chosen ? SAND : upper ? undefined : f.spec.worktop ? palette.worktop : MIST,
-      stroke: wrong ? CLAY : chosen ? INK : upper ? SOFT : INK, sw: unit * (chosen ? 0.7 : 0.35), dash: upper && !chosen ? `${unit} ${unit * 0.8}` : undefined,
+      fill: wrong ? look.wrong : chosen ? look.chosen : upper ? undefined : f.spec.worktop && look === SHEETS.paper ? palette.worktop : look.item,
+      stroke: wrong ? look.mark : chosen ? look.ink : upper ? look.soft : look.ink, sw: unit * (chosen ? 0.7 : 0.35), dash: upper && !chosen ? `${unit} ${unit * 0.8}` : undefined,
     })
     if (upper) continue
-    const line = (pts: Point[], open = false) => shapes.push({ t: 'poly', pts, open, stroke: INK, sw: unit * 0.3, fill: open ? undefined : '#fff' })
+    const pen = chosen ? INK : look.ink
+    const line = (pts: Point[], open = false) => shapes.push({ t: 'poly', pts, open, stroke: pen, sw: unit * 0.3, fill: open ? undefined : chosen ? look.chosen : look.glass })
     if (item.kind === 'sink') line([at(item.width * 0.18, 110), at(item.width * 0.82, 110), at(item.width * 0.82, 480), at(item.width * 0.18, 480)])
     if (item.kind === 'hob') for (const [s, t] of [[0.28, 170], [0.72, 170], [0.28, 420], [0.72, 420]] as const) line(ring(at(item.width * s, t), 80))
-    if (!['base', 'drawers', 'sink', 'hob'].includes(item.kind)) shapes.push({ t: 'text', ...f.centre, size: unit * 2.4, text: f.spec.short, fill: INK })
+    if (!['base', 'drawers', 'sink', 'hob'].includes(item.kind)) shapes.push({ t: 'text', ...f.centre, size: unit * 2.4, text: f.spec.short, fill: pen })
   }
   const chosen = items.find((i) => i.id === scene.selected)
   if (chosen && options.labels !== false) for (const g of gaps(room, market, items, chosen)) {
@@ -132,9 +140,9 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
     const size = unit * 2.9
     const [w, h] = [text.length * size * 0.3 + unit, size * 0.72]
     const c = { x: (g.from.x + g.to.x) / 2, y: (g.from.y + g.to.y) / 2 }
-    shapes.push({ t: 'poly', pts: [g.from, g.to], open: true, stroke: CLAY, sw: unit * 0.45 })
-    shapes.push({ t: 'poly', pts: [{ x: c.x - w, y: c.y - h }, { x: c.x + w, y: c.y - h }, { x: c.x + w, y: c.y + h }, { x: c.x - w, y: c.y + h }], fill: '#ffffff', stroke: CLAY, sw: unit * 0.3 })
-    shapes.push({ t: 'text', ...c, size, text, fill: INK, bold: true })
+    shapes.push({ t: 'poly', pts: [g.from, g.to], open: true, stroke: look.mark, sw: unit * 0.45 })
+    shapes.push({ t: 'poly', pts: [{ x: c.x - w, y: c.y - h }, { x: c.x + w, y: c.y - h }, { x: c.x + w, y: c.y + h }, { x: c.x - w, y: c.y + h }], fill: look.tag, stroke: look.mark, sw: unit * 0.3 })
+    shapes.push({ t: 'text', ...c, size, text, fill: look.ink, bold: true })
   }
   const pad = options.labels === false ? unit * 4 : 100 + unit * 10
   return { shapes, box: { x: -pad, y: -pad, width: width + pad * 2, height: depth + pad * 2 } }
@@ -156,11 +164,21 @@ const BLANK: Room = { ...shapeRoom('rectangle', 6000, 6000), openSides: [0, 1, 2
 /** A picture of one cabinet for the catalogue, in the design's own colours. */
 export function itemDrawing(kind: ItemKind, market: Market, finish: Finish): Drawing {
   const item: Item = { id: kind, kind, width: catalogue(market)[kind].widths[0]!, wall: kind === 'island' ? null : 0, offset: 2000, x: 3000, y: 3000, turned: false }
-  const shapes = spaceDrawing({ room: BLANK, items: [item], market, finish }, 35, 24).shapes.slice(1)
+  return cropped(spaceDrawing({ room: BLANK, items: [item], market, finish }, 35, 24).shapes.slice(1))
+}
+
+/** Frames a still picture closely. The turning view needs its wider frame. */
+export function cropped(shapes: Shape[]): Drawing {
   const pts = shapes.flatMap((s) => (s.t === 'poly' ? s.pts : []))
   const { minX, minY, width, depth } = bounds(pts)
   return { shapes, box: { x: minX - 30, y: minY - 30, width: width + 60, height: depth + 60 } }
 }
+
+/** The same picture as line work only: every face becomes the colour of the sheet. */
+export const lineArt = ({ shapes, box }: Drawing, sheet: string, ink: string): Drawing => ({
+  box,
+  shapes: shapes.map((s) => (s.t === 'text' ? { ...s, fill: ink } : { ...s, fill: s.fill && sheet, stroke: ink, sw: 6 })),
+})
 
 const ring = (c: Point, r: number) => Array.from({ length: 16 }, (_, i) => ({ x: c.x + Math.cos((i * Math.PI) / 8) * r, y: c.y + Math.sin((i * Math.PI) / 8) * r }))
 

@@ -23,7 +23,7 @@ export function PlanCanvas(props: PlanProps) {
   const { scene } = props
   const live = useMemo<Scene>(() => (pushed ? { ...scene, room: pushed.room, items: carryItems(scene.items, scene.room, pushed.room) } : ghost ? { ...scene, items: scene.items.map((i) => (i.id === ghost.id ? ghost : i)), selected: ghost.id } : scene), [scene, ghost, pushed])
   const drawing = useMemo(() => {
-    const next = planDrawing(live, { existing: props.existing })
+    const next = planDrawing(live, { existing: props.existing, sheet: 'green' })
     return pushed ? { ...next, box: pushed.box } : next
   }, [live, props.existing, pushed])
 

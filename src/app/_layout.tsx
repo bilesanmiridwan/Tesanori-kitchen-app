@@ -21,7 +21,7 @@ export default function Layout() {
   if (!show) return null
   return (
     <StoreProvider>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.paper }, title: 'TESANORI Kitchen' }} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.green }, title: 'TESANORI Kitchen' }} />
     </StoreProvider>
   )
 }

@@ -6,7 +6,7 @@ import { quoteHtml } from './core/drawing'
 import type { Design } from './core/layout'
 
 /** The studio's published contacts, the same ones tesanori.com uses. */
-const EMAIL = 'hello@tesanori.com'
+export const EMAIL = 'hello@tesanori.com'
 const WHATSAPP = '447458952200'
 
 export type Sent = 'sent' | 'opened' | 'cancelled'
