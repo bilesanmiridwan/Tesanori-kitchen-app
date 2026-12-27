@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Design, Item } from '../core/layout'
+import { presetFinish } from '../core/materials'
 import type { Room } from '../core/room'
 import type { Market } from '../core/units'
 
@@ -30,7 +31,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     Promise.all([AsyncStorage.getItem(KEY), AsyncStorage.getItem(MARKET_KEY)])
       .then(([saved, place]) => {
         if (!live) return
-        if (saved) setDesigns(JSON.parse(saved) as Design[])
+        if (saved) setDesigns((JSON.parse(saved) as (Design & { palette?: string })[]).map(({ palette, ...d }) => (d.finish ? d : { ...d, finish: presetFinish(palette ?? '') })))
         if (place === 'NG' || place === 'US') setMarketState(place)
       })
       .catch(() => live && setSaveFailed(true))
@@ -56,7 +57,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const now = new Date()
     const id = now.getTime().toString(36)
     const label = room.source === 'sample' ? 'Sample kitchen' : `Kitchen, ${now.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
-    setDesigns((all) => [{ id, name: label, market, room, items: [], palette: 'forest-oak', notes: '', updated: now.toISOString() }, ...all])
+    setDesigns((all) => [{ id, name: label, market, room, items: [], finish: presetFinish('forest-oak'), notes: '', updated: now.toISOString() }, ...all])
     return id
   }, [market])
   const update = useCallback((id: string, change: Partial<Design>) => {

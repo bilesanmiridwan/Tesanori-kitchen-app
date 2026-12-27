@@ -1,5 +1,6 @@
-import { catalogue, PALETTES, type ItemKind, type Palette } from './catalog'
+import { catalogue, type ItemKind } from './catalog'
 import { footprint, gaps, problem, type Item } from './layout'
+import { decor, type Finish } from './materials'
 import { bounds, shapeRoom, wallName, walls, type Point, type Room } from './room'
 import { formatLength, type Market } from './units'
 
@@ -15,7 +16,7 @@ export interface Scene {
   room: Room
   items: Item[]
   market: Market
-  palette: string
+  finish: Finish
   selected?: string | null
   selectedWall?: number | null
 }
@@ -26,7 +27,10 @@ const CLAY = '#c66b45'
 const SAND = '#e6b896'
 const MIST = '#c9cfc4'
 
-export const paletteOf = (key: string): Palette => PALETTES.find((p) => p.key === key) ?? PALETTES[0]!
+function colours(f: Finish) {
+  const lower = decor(f.lower).color
+  return { lower, upper: decor(f.upper).color, worktop: decor(f.worktop).color, splashback: decor(f.splashback).color, handle: f.opening === 'push' ? null : luminance(lower) > 110 ? '#262622' : '#c9b27a' }
+}
 
 /** Scaled plan. All coordinates are room millimetres, so a touch maps straight back to the room. */
 export function planDrawing(scene: Scene, options: { existing?: boolean; labels?: boolean } = {}): Drawing {
@@ -35,7 +39,7 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
   const unit = Math.max(width, depth) / 100
   const shapes: Shape[] = [{ t: 'poly', pts: room.corners, fill: '#fbfaf6' }]
   const spec = catalogue(market)
-  const palette = paletteOf(scene.palette)
+  const palette = colours(scene.finish)
   // Floor tiles, 600 mm or 2 ft, to give a sense of scale.
   const tile = market === 'US' ? 610 : 600
   for (const axis of ['x', 'y'] as const) {
@@ -112,7 +116,7 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
     const at = (s: number, t: number): Point => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
     shapes.push({
       t: 'poly', pts: f.corners,
-      fill: wrong ? '#f3c9b8' : chosen ? SAND : upper ? undefined : f.spec.worktop ? palette.worktop.color : MIST,
+      fill: wrong ? '#f3c9b8' : chosen ? SAND : upper ? undefined : f.spec.worktop ? palette.worktop : MIST,
       stroke: wrong ? CLAY : chosen ? INK : upper ? SOFT : INK, sw: unit * (chosen ? 0.7 : 0.35), dash: upper && !chosen ? `${unit} ${unit * 0.8}` : undefined,
     })
     if (upper) continue
@@ -150,9 +154,9 @@ function crossings(corners: Point[], axis: 'x' | 'y', k: number) {
 const BLANK: Room = { ...shapeRoom('rectangle', 6000, 6000), openSides: [0, 1, 2, 3] }
 
 /** A picture of one cabinet for the catalogue, in the design's own colours. */
-export function itemDrawing(kind: ItemKind, market: Market, palette: string): Drawing {
+export function itemDrawing(kind: ItemKind, market: Market, finish: Finish): Drawing {
   const item: Item = { id: kind, kind, width: catalogue(market)[kind].widths[0]!, wall: kind === 'island' ? null : 0, offset: 2000, x: 3000, y: 3000, turned: false }
-  const shapes = spaceDrawing({ room: BLANK, items: [item], market, palette }, 35, 24).shapes.slice(1)
+  const shapes = spaceDrawing({ room: BLANK, items: [item], market, finish }, 35, 24).shapes.slice(1)
   const pts = shapes.flatMap((s) => (s.t === 'poly' ? s.pts : []))
   const { minX, minY, width, depth } = bounds(pts)
   return { shapes, box: { x: minX - 30, y: minY - 30, width: width + 60, height: depth + 60 } }
@@ -173,7 +177,7 @@ interface Solid {
  */
 export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing {
   const { room, items, market } = scene
-  const palette = paletteOf(scene.palette)
+  const palette = colours(scene.finish)
   const a = (turn * Math.PI) / 180
   const e = (tilt * Math.PI) / 180
   const [ca, sa, ce, se] = [Math.cos(a), Math.sin(a), Math.cos(e), Math.sin(e)]
@@ -193,7 +197,7 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
       plan: [at(0, -20), at(w.length, -20), at(w.length), at(0)], z0: 0, z1: room.height,
       draw: () => {
         quad(0, w.length, 0, room.height, shade('#ece7dc', 0.93 + 0.07 * Math.abs(w.d.x)))
-        for (const i of items) if (i.wall === w.index && spec[i.kind].worktop) quad(i.offset, i.offset + i.width, spec.base.height, spec.wall.z, palette.splashback.color, palette.splashback.color)
+        for (const i of items) if (i.wall === w.index && spec[i.kind].worktop) quad(i.offset, i.offset + i.width, spec.base.height, spec.wall.z, palette.splashback, palette.splashback)
         for (const o of room.openings) if (o.wall === w.index) {
           quad(o.offset, o.offset + o.width, o.sill, o.sill + o.height, o.kind === 'window' ? '#dfe8e6' : o.kind === 'door' ? '#d8cfbd' : '#fbfaf6', INK)
           if (o.kind === 'window') quad(o.offset + o.width / 2, o.offset + o.width / 2, o.sill, o.sill + o.height, '#fff', INK)
@@ -210,7 +214,7 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
     const top = z + height
     const slab = f.spec.worktop ? 40 : 0
     const steel = '#b9bcb6'
-    const body = { fridge: steel, hood: steel, dishwasher: palette.cabinet.color, hob: market === 'US' ? steel : palette.cabinet.color, wall: palette.upper.color, larder: palette.upper.color }[item.kind as string] ?? palette.cabinet.color
+    const body = { fridge: steel, hood: steel, dishwasher: palette.lower, hob: market === 'US' ? steel : palette.lower, wall: palette.upper, larder: palette.upper }[item.kind as string] ?? palette.lower
     const line = chosen ? CLAY : contrast(body)
     const sw = chosen ? 14 : 5
     solids.push({
@@ -226,10 +230,10 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
           if (facing(n) <= 0.01) continue
           const [A, B] = [at(...p), at(...q)]
           face([[A, z], [B, z], [B, top - slab], [A, top - slab]], shade(body, light), line, sw)
-          if (slab) face([[A, top - slab], [B, top - slab], [B, top], [A, top]], shade(palette.worktop.color, light), line, sw)
+          if (slab) face([[A, top - slab], [B, top - slab], [B, top], [A, top]], shade(palette.worktop, light), line, sw)
           if (front) fronts(item, f.width, z, top - slab, (s, h) => project(at(s, f.depth), h), line)
         }
-        face([[at(0, 0), top], [at(f.width, 0), top], [at(f.width, f.depth), top], [at(0, f.depth), top]], slab ? palette.worktop.color : shade(body, 1.06), line, sw)
+        face([[at(0, 0), top], [at(f.width, 0), top], [at(f.width, f.depth), top], [at(0, f.depth), top]], slab ? palette.worktop : shade(body, 1.06), line, sw)
         const flat = (pts: Point[], fill: string) => shapes.push({ t: 'poly', pts: pts.map((p) => project(p, top)), fill, stroke: INK, sw: 4 })
         if (item.kind === 'sink') flat([at(f.width * 0.18, 110), at(f.width * 0.82, 110), at(f.width * 0.82, 480), at(f.width * 0.18, 480)], '#9fa49d')
         if (item.kind === 'hob') {
@@ -244,8 +248,8 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
     const stroke = (pts: Point[], color = line, sw = 5) => shapes.push({ t: 'poly', pts, open: true, stroke: color, sw })
     const plinth = item.kind === 'hood' || item.kind === 'wall' ? z0 : z0 + 100
     if (plinth !== z0) stroke([at(0, plinth), at(width, plinth)])
-    const handle = palette.hardware.color
-    const pull = (s0: number, s1: number, h0: number, h1: number) => stroke([at(s0, h0), at(s1, h1)], handle, 16)
+    const handle = palette.handle
+    const pull = (s0: number, s1: number, h0: number, h1: number) => handle && stroke([at(s0, h0), at(s1, h1)], handle, 16)
     if (item.kind === 'drawers') {
       for (const part of [0.4, 0.72]) stroke([at(0, plinth + (z1 - plinth) * part), at(width, plinth + (z1 - plinth) * part)])
       for (const part of [0.34, 0.66, 0.93]) pull(width * 0.38, width * 0.62, plinth + (z1 - plinth) * part, plinth + (z1 - plinth) * part)
@@ -336,8 +340,11 @@ function shade(hex: string, k: number) {
   return `#${parts.map((v) => v.toString(16).padStart(2, '0')).join('')}`
 }
 function contrast(hex: string) {
-  const light = [1, 3, 5].reduce((sum, i, n) => sum + parseInt(hex.slice(i, i + 2), 16) * [0.3, 0.59, 0.11][n]!, 0)
-  return light > 110 ? shade(hex, 0.62) : shade(hex, 1.9)
+  const light = luminance(hex)
+  return light > 110 ? shade(hex, 0.62) : light > 25 ? shade(hex, 1.9) : '#6b6f6a'
+}
+function luminance(hex: string) {
+  return [1, 3, 5].reduce((sum, i, n) => sum + parseInt(hex.slice(i, i + 2), 16) * [0.3, 0.59, 0.11][n]!, 0)
 }
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

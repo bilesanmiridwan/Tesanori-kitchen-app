@@ -1,16 +1,18 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { catalogue, PALETTES, type ItemKind } from '../../core/catalog'
+import { catalogue, type ItemKind } from '../../core/catalog'
 import { bestTurn, itemDrawing, type Scene } from '../../core/drawing'
 import { addItem, checks, duplicateItem, gaps, problem, setGap, suggest, type Design, type Item, type Side } from '../../core/layout'
+import type { Finish } from '../../core/materials'
 import { wallName } from '../../core/room'
 import { formatLength, formatWidth } from '../../core/units'
 import { canTapeOut, showInRoom } from '../../scanner'
 import { useHistory, useStore } from '../../state/store'
 import { PlanCanvas, SpaceCanvas } from '../../ui/Canvas'
 import { DrawingView } from '../../ui/DrawingView'
-import { Body, Button, C, Card, Choice, F, LengthField, styles, Title } from '../../ui/kit'
+import { Body, Button, C, Card, Chip, Choice, F, LengthField, styles, Title } from '../../ui/kit'
+import { Boards, Fittings } from '../../ui/Finishes'
 import { Missing, Workspace } from '../../ui/Screen'
 
 const KINDS: ItemKind[] = ['base', 'drawers', 'sink', 'hob', 'dishwasher', 'wall', 'hood', 'larder', 'fridge', 'island']
@@ -25,7 +27,7 @@ export default function DesignScreen() {
 
 function Editor({ design }: { design: Design }) {
   const { update } = useStore()
-  const { room, market, items, palette } = design
+  const { room, market, items, finish } = design
   const spec = catalogue(market)
   const history = useHistory(items, (next) => update(design.id, { items: next }))
   const [mode, setMode] = useState<'plan' | 'space'>('plan')
@@ -33,7 +35,7 @@ function Editor({ design }: { design: Design }) {
   const [wall, setWall] = useState<number | null>(null)
   const [message, setMessage] = useState<string>()
   const [view, setView] = useState(() => ({ turn: bestTurn(design), tilt: 32 }))
-  const scene = useMemo<Scene>(() => ({ room, items, market, palette, selected, selectedWall: mode === 'plan' ? wall : null }), [room, items, market, palette, selected, wall, mode])
+  const scene = useMemo<Scene>(() => ({ room, items, market, finish, selected, selectedWall: mode === 'plan' ? wall : null }), [room, items, market, finish, selected, wall, mode])
   const advice = useMemo(() => checks(room, market, items), [room, market, items])
   const item = items.find((i) => i.id === selected)
 
@@ -131,31 +133,15 @@ function Editor({ design }: { design: Design }) {
       <View style={{ gap: 14 }}>
         <Title size={24} level={2}>Add to the kitchen</Title>
         <Body tone="soft">{wall === null ? 'Tap a wall on the plan to choose where the next cabinet goes. Drag any cabinet to move it, or tap it to set exact spacing.' : `New cabinets go on ${wallName(wall)} when there is space.`}</Body>
-        <Catalogue market={market} palette={palette} onAdd={add} />
+        <Catalogue market={market} finish={finish} onAdd={add} />
         <View style={styles.row}>
           <Button small label={items.length ? 'Suggest a new layout' : 'Suggest a layout'} onPress={() => { commit(suggest(room, market)); setSelected(null) }} />
           {items.length ? <Button small kind="line" label="Clear all" onPress={() => { commit([]); setSelected(null) }} /> : null}
         </View>
       </View>
 
-      <View style={{ gap: 12 }}>
-        <Title size={24} level={2}>Palette</Title>
-        {PALETTES.map((p) => {
-          const on = p.key === palette
-          return (
-            <Pressable key={p.key} accessibilityRole="radio" accessibilityLabel={`${p.name}. ${p.mood}`} accessibilityState={{ checked: on }} aria-checked={on} onPress={() => update(design.id, { palette: p.key })} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: 14, borderWidth: on ? 2 : 1, borderColor: on ? C.forest : C.line, backgroundColor: C.card }}>
-              <View style={{ width: 68, height: 48, borderRadius: 8, overflow: 'hidden', flexDirection: 'row' }}>
-                {[p.cabinet, p.upper, p.worktop, p.splashback].map((s, i) => <View key={i} style={{ flex: 1, backgroundColor: s.color }} />)}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontFamily: F.serif, fontSize: 20, textTransform: 'uppercase', color: C.ink }}>{p.name}</Text>
-                <Body tone="soft" size={13}>{on ? `${p.cabinet.name}, ${p.upper.name.toLowerCase()}, ${p.worktop.name.toLowerCase()}, ${p.hardware.name.toLowerCase()}` : p.mood}</Body>
-              </View>
-            </Pressable>
-          )
-        })}
-        <Body tone="soft" size={13}>Colours are a guide on screen. We confirm samples with you.</Body>
-      </View>
+      <Boards finish={finish} onChange={(next) => update(design.id, { finish: next })} />
+      <Fittings finish={finish} market={market} onChange={(next) => update(design.id, { finish: next })} />
 
       <View style={{ gap: 10 }}>
         <Title size={24} level={2}>Layout check</Title>
@@ -165,17 +151,9 @@ function Editor({ design }: { design: Design }) {
   )
 }
 
-function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: on }} aria-checked={on} onPress={onPress} style={{ minHeight: 44, minWidth: 60, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: on ? C.forest : C.line, backgroundColor: on ? C.forest : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: F.medium, fontSize: 14, color: on ? C.paper : C.ink }}>{label}</Text>
-    </Pressable>
-  )
-}
-
 /** Pictures of each cabinet in the chosen colours. Tap one to add it. */
-function Catalogue({ market, palette, onAdd }: { market: Design['market']; palette: string; onAdd: (kind: ItemKind) => void }) {
-  const pictures = useMemo(() => KINDS.map((kind) => ({ kind, name: catalogue(market)[kind].name, drawing: itemDrawing(kind, market, palette) })), [market, palette])
+function Catalogue({ market, finish, onAdd }: { market: Design['market']; finish: Finish; onAdd: (kind: ItemKind) => void }) {
+  const pictures = useMemo(() => KINDS.map((kind) => ({ kind, name: catalogue(market)[kind].name, drawing: itemDrawing(kind, market, finish) })), [market, finish])
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
       {pictures.map(({ kind, name, drawing }) => (

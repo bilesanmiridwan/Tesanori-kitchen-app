@@ -44,25 +44,3 @@ const CATALOGUES = { NG: buildCatalogue('NG'), US: buildCatalogue('US') }
 
 /** Planning sizes in common use in each market. Final sizes come from the chosen maker. */
 export const catalogue = (market: Market) => CATALOGUES[market]
-
-export interface Palette {
-  key: string
-  name: string
-  mood: string
-  cabinet: { name: string; color: string }
-  upper: { name: string; color: string }
-  worktop: { name: string; color: string }
-  splashback: { name: string; color: string }
-  hardware: { name: string; color: string }
-}
-const m = (name: string, color: string) => ({ name, color })
-
-/** The TESANORI Kitchen style guide palettes, as published on the /kitchen/ page. */
-export const PALETTES: Palette[] = [
-  { key: 'forest-oak', name: 'Forest + Oak', mood: 'Deep green, pale oak and honed stone.', cabinet: m('Forest lacquer', '#2b3e2c'), upper: m('White oak', '#c8a57a'), worktop: m('Honed limestone', '#e2dccd'), splashback: m('Handmade zellige', '#c9cfc4'), hardware: m('Aged brass', '#a88a4f') },
-  { key: 'warm-minimal', name: 'Warm Minimal', mood: 'Flat paper tones, nothing on show.', cabinet: m('Paper matt', '#eae5d9'), upper: m('Ash veneer', '#d8c3a5'), worktop: m('Sand microcement', '#e6b896'), splashback: m('Sand microcement', '#e6b896'), hardware: m('Recessed pull', '#8d877c') },
-  { key: 'lagos-terrazzo', name: 'Lagos Terrazzo', mood: 'Terrazzo, clay tile and dark timber.', cabinet: m('Iroko', '#6b4a32'), upper: m('Lime plaster', '#efe9dc'), worktop: m('Terrazzo', '#ddd5c8'), splashback: m('Clay tile', '#c66b45'), hardware: m('Black steel', '#262622') },
-  { key: 'clay-limewash', name: 'Clay + Limewash', mood: 'Soft plaster and handmade surfaces.', cabinet: m('Mushroom matt', '#b5aa98'), upper: m('Limewash', '#e9e2d4'), worktop: m('Travertine', '#d9c7a8'), splashback: m('Terracotta', '#b7674a'), hardware: m('Bronze', '#7a5f43') },
-  { key: 'coastal-linen', name: 'Coastal Linen', mood: 'Linen whites, mist and light timber.', cabinet: m('Mist', '#b9c4b4'), upper: m('Linen', '#ece7dc'), worktop: m('Quartz', '#f4f2ec'), splashback: m('Linen', '#ece7dc'), hardware: m('Brushed nickel', '#a7a9a4') },
-  { key: 'ink-brass', name: 'Ink + Brass', mood: 'Near-black joinery and warm metal.', cabinet: m('Ink oak', '#2a322c'), upper: m('Smoked walnut', '#4a3527'), worktop: m('Veined marble', '#e4e0d8'), splashback: m('Veined marble', '#e4e0d8'), hardware: m('Satin brass', '#b8964f') },
-]

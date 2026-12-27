@@ -1,8 +1,9 @@
 import { useLocalSearchParams } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { useWindowDimensions, View } from 'react-native'
-import { bestTurn, paletteOf, planDrawing, spaceDrawing } from '../../core/drawing'
+import { bestTurn, planDrawing, spaceDrawing } from '../../core/drawing'
 import { checks, worktopLength, type Design } from '../../core/layout'
+import { decorLabel, finishName, materials } from '../../core/materials'
 import { contactErrors, quoteText, schedule, type Contact } from '../../core/quote'
 import { formatLength, formatWidth, MARKETS } from '../../core/units'
 import { sendByEmail, sendByWhatsApp, type Sent } from '../../send'
@@ -26,6 +27,7 @@ function Quote({ design }: { design: Design }) {
   const [result, setResult] = useState<{ good: boolean; text: string }>()
   const errors = tried ? contactErrors(contact) : {}
   const [plan, space] = useMemo(() => [planDrawing(design), spaceDrawing(design, bestTurn(design), 32)], [design])
+  const needs = useMemo(() => materials(design), [design])
   const mustFix = checks(room, market, items).filter((c) => c.level === 'fix').length
   const field = (key: Exclude<keyof Contact, 'project'>) => ({ value: contact[key], error: errors[key], onChangeText: (value: string) => setContact((c) => ({ ...c, [key]: value })) })
 
@@ -63,7 +65,14 @@ function Quote({ design }: { design: Design }) {
             <Body>{r.count}</Body>
           </View>
         )) : <Body tone="soft">No cabinets yet. You can still send the room and ask us to design it.</Body>}
-        <Body tone="soft" size={14}>Worktop run {formatLength(worktopLength(market, items), market)}. {paletteOf(design.palette).name} palette.</Body>
+        <Body tone="soft" size={14}>Worktop run {formatLength(worktopLength(market, items), market)}. {finishName(design.finish)}.</Body>
+        {items.length ? (
+          <View style={{ gap: 4 }}>
+            <Title size={18} level={3}>Materials estimate</Title>
+            {needs.boards.map((b) => <Body key={b.use} size={14}>{b.use}: {b.area.toFixed(1)} m² of Egger {decorLabel(b.code)}</Body>)}
+            {needs.fittings.map((f) => <Body key={f.name} size={14}>{f.name}: {f.count}{f.unit}</Body>)}
+          </View>
+        ) : null}
         {mustFix ? <Body tone="clay" size={14}>{mustFix === 1 ? 'One item does' : `${mustFix} items do`} not fit the room. You can send it as it is and we will adjust the layout.</Body> : null}
       </Card>
       <Choice label="Project" value={contact.project} onChange={(project) => setContact((c) => ({ ...c, project }))} options={[{ value: 'New kitchen', label: 'New kitchen' }, { value: 'Renovation', label: 'Renovation' }]} />

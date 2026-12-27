@@ -5,6 +5,7 @@ import { Alert, Platform, Pressable, ScrollView, Text, useWindowDimensions, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { spaceDrawing } from '../core/drawing'
 import { addItem, suggest, type Design } from '../core/layout'
+import { presetFinish } from '../core/materials'
 import { SAMPLE_SCAN } from '../core/sample'
 import { roomFromScan, type ScanResult } from '../core/scan'
 import { addOpening, shapeRoom } from '../core/room'
@@ -89,7 +90,7 @@ function Showpiece({ market }: { market: Market }) {
     const room = addOpening(base, 0, 'window', { width: 1800, height: 1100, sill: 1100 }) ?? base
     const items = suggest(room, market)
     const island = addItem(room, market, items, 'island')
-    return spaceDrawing({ room, items: island ? [...items, island] : items, market, palette: 'warm-minimal' }, 32, 34)
+    return spaceDrawing({ room, items: island ? [...items, island] : items, market, finish: presetFinish('warm-minimal') }, 32, 34)
   }, [market])
   return <DrawingView drawing={drawing} label="Example kitchen with an island, drawn in 3D" />
 }

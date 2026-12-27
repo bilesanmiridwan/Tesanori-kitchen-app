@@ -2,6 +2,7 @@ import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { planDrawing } from '../core/drawing'
+import { presetFinish } from '../core/materials'
 import { DEFAULT_HEIGHT, shapeRoom, type Shape } from '../core/room'
 import { formatLength } from '../core/units'
 import { useStore } from '../state/store'
@@ -14,7 +15,7 @@ export default function Measure() {
   const [shape, setShape] = useState<Shape>('rectangle')
   const [size, setSize] = useState({ width: 4000, depth: 3400, height: DEFAULT_HEIGHT })
   const room = useMemo(() => shapeRoom(shape, size.width, size.depth, size.height), [shape, size])
-  const drawing = useMemo(() => planDrawing({ room, items: [], market, palette: 'forest-oak' }), [room, market])
+  const drawing = useMemo(() => planDrawing({ room, items: [], market, finish: presetFinish('forest-oak') }), [room, market])
   const set = (key: keyof typeof size, min: number, max: number) => (mm: number) => {
     if (mm < min || mm > max) return `Use ${formatLength(min, market)} to ${formatLength(max, market)}.`
     setSize((s) => ({ ...s, [key]: mm }))

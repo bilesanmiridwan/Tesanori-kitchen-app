@@ -1,5 +1,6 @@
-import { catalogue, PALETTES } from './catalog'
+import { catalogue } from './catalog'
 import { checks, worktopLength, type Design } from './layout'
+import { decorLabel, finishName, materials } from './materials'
 import { areas, wallName, walls } from './room'
 import { formatArea, formatLength, formatWidth, MARKETS } from './units'
 
@@ -39,7 +40,8 @@ export function quoteText(design: Design, contact: Contact): string {
   const { market, room } = design
   const len = (mm: number) => formatLength(mm, market)
   const spec = catalogue(market)
-  const palette = PALETTES.find((p) => p.key === design.palette) ?? PALETTES[0]!
+  const { finish } = design
+  const needs = materials(design)
   const source = { scan: 'iPhone scan, checked by the customer', measured: 'Measured by the customer', sample: 'SAMPLE ROOM (not a real kitchen)' }[room.source]
   const sides = walls(room)
   return [
@@ -69,8 +71,13 @@ export function quoteText(design: Design, contact: Contact): string {
       ? `${spec[i.kind].name} ${formatWidth(i.width, market)}: centre ${len(i.x)} across, ${len(i.y)} down${i.turned ? ', turned' : ''}`
       : `${wallName(i.wall)}, ${len(i.offset)}: ${spec[i.kind].name} ${formatWidth(i.width, market)}`),
     '',
-    `PALETTE: ${palette.name}`,
-    `Lower cabinets ${palette.cabinet.name}; wall and tall ${palette.upper.name}; worktop ${palette.worktop.name}; splashback ${palette.splashback.name}; hardware ${palette.hardware.name}`,
+    `FINISHES: ${finishName(finish)} (Egger)`,
+    `Lower cabinets: ${decorLabel(finish.lower)}`,
+    `Wall and tall: ${decorLabel(finish.upper)}`,
+    `Worktop look: ${decorLabel(finish.worktop)} (worktop type to be confirmed)`,
+    `Splashback: ${decorLabel(finish.splashback)}`,
+    `Opening: ${finish.opening === 'push' ? 'push to open, no handles (Blum TIP-ON)' : 'handles, to be chosen'}`,
+    ...(design.items.length ? ['', 'MATERIALS (estimate, before cutting waste)', ...needs.boards.map((b) => `${b.use}: ${b.area.toFixed(1)} m² of ${decorLabel(b.code)}`), ...needs.fittings.map((f) => `${f.name}: ${f.count}${f.unit}`)] : []),
     ...(contact.message.trim() ? ['', 'MESSAGE', contact.message.trim()] : []),
     ...(checks(room, market, design.items).length ? ['', 'PLANNING NOTES', ...checks(room, market, design.items).map((c) => c.text)] : []),
     '',

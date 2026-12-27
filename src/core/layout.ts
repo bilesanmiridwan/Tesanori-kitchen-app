@@ -1,5 +1,6 @@
 import { catalogue, type ItemKind, type Spec } from './catalog'
 import { distanceToSegment, insideOutline, keepPlace, nextId, wallName, walls, type Point, type Room, type Wall } from './room'
+import type { Finish } from './materials'
 import { formatLength, type Market } from './units'
 
 export interface Item {
@@ -21,7 +22,7 @@ export interface Design {
   market: Market
   room: Room
   items: Item[]
-  palette: string
+  finish: Finish
   notes: string
   updated: string
 }

@@ -53,7 +53,7 @@ export default function RoomScreen() {
   return (
     <Workspace
       step="Room"
-      canvas={<PlanCanvas existing scene={{ room, items: design.items, market, palette: design.palette, selectedWall: wall.index }} onSelectWall={(i) => i !== null && setPicked(i)} onResize={(next) => save(next, '')} />}
+      canvas={<PlanCanvas existing scene={{ room, items: design.items, market, finish: design.finish, selectedWall: wall.index }} onSelectWall={(i) => i !== null && setPicked(i)} onResize={(next) => save(next, '')} />}
       footer={
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Button kind="line" label="Undo" disabled={!past.length} onPress={undo} />

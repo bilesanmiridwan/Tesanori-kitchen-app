@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { catalogue, PALETTES } from './catalog'
+import { catalogue } from './catalog'
+import { DECORS, decorPage, hingeFor, LIFTS, liftsFor, materials, presetFinish, PRESETS, slotDecors } from './materials'
 import { backToFront, bestTurn, planDrawing, quoteHtml, spaceDrawing } from './drawing'
 import { addItem, blocksDoor, carryItems, checks, dragItem, duplicateItem, footprint, gaps, islandGap, pack, problem, setGap, suggest, tapeOut, type Design, type Item } from './layout'
 import { contactErrors, quoteText, schedule } from './quote'
@@ -194,13 +195,13 @@ describe('layout', () => {
 
 describe('quote', () => {
   const room = shapeRoom('rectangle', 3600, 3000)
-  const design: Design = { id: '1', name: 'Test', market: 'NG', room, items: suggest(room, 'NG'), palette: 'forest-oak', notes: '', updated: '' }
+  const design: Design = { id: '1', name: 'Test', market: 'NG', room, items: suggest(room, 'NG'), finish: presetFinish('forest-oak'), notes: '', updated: '' }
   const contact = { name: 'Ada', email: 'ada@example.com', phone: '', location: 'Lagos', project: 'Renovation' as const, message: '' }
 
   it('lists every cabinet, wall and the currency, with no price', () => {
     const text = quoteText(design, contact)
     expect(schedule(design).reduce((n, r) => n + r.count, 0)).toBe(design.items.length)
-    for (const part of ['Wall A: 3600 mm', 'Wall D: 3000 mm', 'Naira', 'Forest + Oak', 'Ada', 'site measure']) expect(text).toContain(part)
+    for (const part of ['Wall A: 3600 mm', 'Wall D: 3000 mm', 'Naira', 'Reed + Oak', 'U604 ST9 Reed Green', 'Blum CLIP top BLUMOTION hinges', 'Ada', 'site measure']) expect(text).toContain(part)
     expect(text).not.toMatch(/[₦$]/)
   })
   it('says so when the room is only the sample', () => {
@@ -210,12 +211,11 @@ describe('quote', () => {
     expect(contactErrors(contact)).toEqual({})
     expect(Object.keys(contactErrors({ ...contact, name: ' ', email: 'x', phone: '12', location: '' }))).toEqual(['name', 'email', 'phone', 'location'])
   })
-  it('has unique palettes', () => expect(new Set(PALETTES.map((p) => p.key)).size).toBe(6))
 })
 
 describe('drawing', () => {
   const room = shapeRoom('l', 4600, 4000)
-  const scene = { room, items: suggest(room, 'NG'), market: 'NG' as const, palette: 'ink-brass' }
+  const scene = { room, items: suggest(room, 'NG'), market: 'NG' as const, finish: presetFinish('ink-brass') }
   it('draws only real numbers from every angle, inside the frame', () => {
     for (let turn = 0; turn < 360; turn += 15) {
       const { shapes, box } = spaceDrawing(scene, turn, 32)
@@ -334,5 +334,37 @@ describe('spacing', () => {
         expect(found[i]!.y).toBeCloseTo(c.y, 3)
       })
     })
+  })
+})
+
+describe('materials', () => {
+  const unit = (kind: Item['kind'], width: number): Item => ({ id: kind + width, kind, width, wall: 0, offset: 0, x: 0, y: 0, turned: false })
+  const need = (items: Item[], change: object = {}, market: Market = 'NG') =>
+    materials({ id: '1', name: '', market, room: shapeRoom('rectangle', 4000, 3000), items, finish: { ...presetFinish('forest-oak'), ...change }, notes: '', updated: '' })
+  const fittings = (m: ReturnType<typeof need>) => Object.fromEntries(m.fittings.map((f) => [f.name, f.count]))
+
+  it('holds a clean range, and palettes only use boards from it', () => {
+    expect(new Set(DECORS.map((x) => x.code)).size).toBe(24)
+    for (const x of DECORS) expect(x.color).toMatch(/^#[0-9a-f]{6}$/)
+    for (const p of PRESETS) for (const slot of ['lower', 'upper', 'worktop', 'splashback'] as const) expect(slotDecors(slot).map((x) => x.code)).toContain(p[slot])
+    expect(decorPage('H1113')).toBe('https://www.egger.com/en/furniture-interior-design/decors/H1113_10')
+  })
+  it('only offers lifts known to suit the wall cabinets', () => {
+    for (const market of MARKET) expect(liftsFor(market).map((l) => l.key)).toEqual(['doors', 'hf-top'])
+    expect(LIFTS).toHaveLength(8)
+  })
+  it('counts fittings', () => {
+    expect(fittings(need([unit('base', 600), unit('sink', 900), unit('drawers', 600), unit('larder', 600)]))).toEqual({ 'Blum CLIP top BLUMOTION hinges': 2 + 4 + 4, 'Blum TANDEM drawers': 3 })
+    expect(fittings(need([unit('wall', 900), unit('wall', 400)], { lift: 'hf-top' }))).toEqual({ 'Blum CLIP top BLUMOTION hinges': 2, 'Blum AVENTOS HF top lifts': 1 })
+    expect(need([unit('fridge', 600)]).fittings).toEqual([])
+  })
+  it('never pairs a soft-close hinge with push to open, or an oversized lift', () => {
+    expect(hingeFor({ ...presetFinish('forest-oak'), opening: 'push' })).toBe('clip')
+    expect(fittings(need([unit('wall', 900)], { lift: 'hk-top' }))).toEqual({ 'Blum CLIP top BLUMOTION hinges': 4 })
+  })
+  it('adds up front area', () => {
+    const { boards } = need([unit('base', 1000), unit('wall', 1000)])
+    expect(boards.find((b) => b.use === 'Lower fronts')!.area).toBeCloseTo(0.72)
+    expect(boards.find((b) => b.use === 'Wall and tall fronts')).toMatchObject({ code: 'H3303', area: 0.72 })
   })
 })
