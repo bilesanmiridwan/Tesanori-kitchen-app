@@ -1,5 +1,5 @@
 import { catalogue, type ItemKind, type Spec } from './catalog'
-import { distanceToSegment, insideOutline, nextId, walls, type Point, type Room, type Wall } from './room'
+import { distanceToSegment, insideOutline, keepPlace, nextId, wallName, walls, type Point, type Room, type Wall } from './room'
 import { formatLength, type Market } from './units'
 
 export interface Item {
@@ -257,6 +257,122 @@ function facingGap(a: Footprint, b: Footprint) {
   const gap = (b.origin.x - a.origin.x) * a.v.x + (b.origin.y - a.origin.y) * a.v.y - a.depth - b.depth
   const side = b.corners.map((c) => (c.x - a.origin.x) * a.u.x + (c.y - a.origin.y) * a.u.y)
   return gap > 0 && Math.min(...side) < a.width && Math.max(...side) > 0 ? gap : Infinity
+}
+
+/** Keeps cabinets where they physically stand when the room around them changes, sliding any that would hang past a wall. */
+export function carryItems(items: Item[], before: Room, after: Room): Item[] {
+  const dx = (before.origin?.x ?? 0) - (after.origin?.x ?? 0)
+  const dy = (before.origin?.y ?? 0) - (after.origin?.y ?? 0)
+  return items.map((i) => {
+    if (i.wall === null) return dx || dy ? { ...i, x: i.x + dx, y: i.y + dy } : i
+    const room = Math.floor(walls(after)[i.wall]!.length - i.width)
+    const offset = Math.max(0, Math.min(room, keepPlace(before, after, i.wall, i.offset)))
+    return offset === i.offset ? i : { ...i, offset }
+  })
+}
+
+export type Side = 'left' | 'right' | 'front' | 'back'
+export interface Gap {
+  side: Side
+  /** Clear distance to the nearest wall or unit. */
+  size: number
+  from: Point
+  to: Point
+}
+
+/**
+ * Clear space around an item. For wall units, left and right are as you face them. For an island they are as
+ * seen on the plan before it is turned.
+ */
+export function gaps(room: Room, market: Market, items: Item[], item: Item): Gap[] {
+  const f = footprint(room, market, item)
+  const lines: [Point, Point][] = walls(room).filter((w) => !w.open && w.index !== item.wall).map((w) => [w.a, w.b])
+  for (const other of items) {
+    if (other.id === item.id) continue
+    const g = footprint(room, market, other)
+    if (levelsMeet(f.spec, g.spec)) g.corners.forEach((c, i) => lines.push([c, g.corners[(i + 1) % 4]!]))
+  }
+  const at = (s: number, t: number) => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
+  const minus = (p: Point) => ({ x: -p.x, y: -p.y })
+  const look: [Side, Point, (k: number) => Point][] = [
+    ['left', minus(f.u), (k) => at(0, f.depth * k)],
+    ['right', f.u, (k) => at(f.width, f.depth * k)],
+    ['front', f.v, (k) => at(f.width * k, f.depth)],
+  ]
+  if (item.wall === null) look.push(['back', minus(f.v), (k) => at(f.width * k, 0)])
+  return look.flatMap(([side, dir, start]) => {
+    let best: Gap | null = null
+    for (const k of [0.5, 0.02, 0.26, 0.74, 0.98]) {
+      const from = start(k)
+      for (const [a, b] of lines) {
+        const size = ray(from, dir, a, b)
+        if (size !== null && (!best || size < best.size - 1)) best = { side, size: Math.round(size), from, to: { x: from.x + dir.x * size, y: from.y + dir.y * size } }
+      }
+    }
+    return best ? [best as Gap] : []
+  })
+}
+
+/** Distance from `p` along unit vector `d` to segment ab, or null when it misses. */
+function ray(p: Point, d: Point, a: Point, b: Point): number | null {
+  const e = { x: b.x - a.x, y: b.y - a.y }
+  const across = d.x * e.y - d.y * e.x
+  if (Math.abs(across) < 1e-6 * Math.hypot(e.x, e.y)) return null
+  const w = { x: a.x - p.x, y: a.y - p.y }
+  const distance = (w.x * e.y - w.y * e.x) / across
+  const along = (w.x * d.y - w.y * d.x) / across
+  return distance >= -2 && along >= -1e-6 && along <= 1 + 1e-6 ? Math.max(0, distance) : null
+}
+
+/** The item moved so that its gap on one side is exactly `size`. */
+export function setGap(room: Room, market: Market, items: Item[], item: Item, side: Side, size: number): Item | null {
+  const gap = gaps(room, market, items, item).find((g) => g.side === side)
+  if (!gap || (item.wall !== null && side === 'front')) return null
+  const by = gap.size - size
+  if (item.wall !== null) return { ...item, offset: item.offset + (side === 'right' ? by : -by) }
+  const { u, v } = footprint(room, market, item)
+  const dir = side === 'left' || side === 'right' ? u : v
+  const signed = side === 'right' || side === 'front' ? by : -by
+  return { ...item, x: Math.round(item.x + dir.x * signed), y: Math.round(item.y + dir.y * signed) }
+}
+
+/** A copy of an item in the nearest place it fits, on the same wall first. Null when there is no space. */
+export function duplicateItem(room: Room, market: Market, items: Item[], item: Item): Item | null {
+  if (item.wall === null) return addItem(room, market, items, item.kind)
+  const near = (i: Item) => Math.abs(i.offset - item.offset)
+  for (const wall of walls(room).filter((w) => !w.open).sort((a, b) => Number(b.index === item.wall) - Number(a.index === item.wall))) {
+    const spot = offsets(room, market, wall, item.width, items).map((o) => make(item.kind, item.width, wall.index, o, items)).filter((i) => fits(room, market, i, items)).sort((a, b) => near(a) - near(b))[0]
+    if (spot) return spot
+  }
+  return null
+}
+
+export interface TapeOut {
+  /** Name and length of the wall to line up with. */
+  wall: string
+  length: number
+  units: { label: string; size: string; x: number; y: number; z: number; width: number; height: number; depth: number; turn: number }[]
+}
+
+/**
+ * The design as boxes for the camera view, in metres from the start of the longest wall: x along it, z into the
+ * room, y up, centred on each box. `turn` is radians about the vertical axis, anticlockwise from above.
+ */
+export function tapeOut(room: Room, market: Market, items: Item[]): TapeOut | null {
+  const wall = walls(room).filter((w) => !w.open).sort((a, b) => b.length - a.length)[0]
+  if (!wall) return null
+  const units = items.map((item) => {
+    const f = footprint(room, market, item)
+    const p = { x: f.centre.x - wall.a.x, y: f.centre.y - wall.a.y }
+    const [ux, uz] = [f.u.x * wall.d.x + f.u.y * wall.d.y, f.u.x * wall.n.x + f.u.y * wall.n.y]
+    const mm = (v: number) => formatLength(v, market).replace(' mm', '')
+    return {
+      label: f.spec.name, size: `${mm(f.width)} × ${mm(f.depth)} × ${mm(f.spec.height)}`,
+      x: (p.x * wall.d.x + p.y * wall.d.y) / 1000, y: (f.spec.z + f.spec.height / 2) / 1000, z: (p.x * wall.n.x + p.y * wall.n.y) / 1000,
+      width: f.width / 1000, height: f.spec.height / 1000, depth: f.depth / 1000, turn: Math.atan2(-uz, ux),
+    }
+  })
+  return { wall: wallName(wall.index), length: wall.length / 1000, units }
 }
 
 export interface Check {

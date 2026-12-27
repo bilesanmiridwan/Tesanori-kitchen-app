@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { catalogue, PALETTES } from './catalog'
 import { backToFront, bestTurn, planDrawing, quoteHtml, spaceDrawing } from './drawing'
-import { addItem, blocksDoor, checks, dragItem, footprint, islandGap, pack, problem, suggest, type Design, type Item } from './layout'
+import { addItem, blocksDoor, carryItems, checks, dragItem, duplicateItem, footprint, gaps, islandGap, pack, problem, setGap, suggest, tapeOut, type Design, type Item } from './layout'
 import { contactErrors, quoteText, schedule } from './quote'
-import { addOpening, bounds, isValidOutline, setWallLength, shapeRoom, updateOpening, walls } from './room'
+import { addOpening, areas, bounds, isValidOutline, moveWall, setWallLength, shapeRoom, updateOpening, walls } from './room'
 import { SAMPLE_SCAN } from './sample'
 import { roomFromScan, type RawScan } from './scan'
-import { formatLength, formatWidth, parseLength, type Market } from './units'
+import { formatArea, formatLength, formatWidth, parseLength, type Market } from './units'
 
 const MARKET: Market[] = ['NG', 'US']
 const lengths = (room: Parameters<typeof walls>[0]) => walls(room).map((w) => Math.round(w.length))
@@ -250,5 +250,89 @@ describe('drawing', () => {
   it('labels every wall and escapes customer text in the PDF', () => {
     expect(planDrawing(scene).shapes.filter((s) => s.t === 'text' && /^[A-F] {2}/.test(s.text))).toHaveLength(6)
     expect(quoteHtml(scene, 'Quote', '<script>x</script>')).not.toContain('<script>')
+  })
+})
+
+describe('moving walls', () => {
+  const room = shapeRoom('rectangle', 4000, 3000)
+  it('pushes any wall out or in and rounds to the step', () => {
+    expect(lengths(moveWall(room, 0, 480, 50)!)).toEqual([4000, 3500, 4000, 3500])
+    expect(lengths(moveWall(room, 3, -510, 50)!)).toEqual([3500, 3000, 3500, 3000])
+    expect(moveWall(room, 1, -3950)).toBeNull()
+    for (const shape of ['l', 'u'] as const) {
+      const r = shapeRoom(shape, 6000, 4500)
+      for (const w of walls(r)) expect(isValidOutline(moveWall(r, w.index, 200)!.corners)).toBe(true)
+    }
+  })
+  it('leaves doors, cabinets and islands where they really are', () => {
+    const r = addOpening(room, 0, 'window', { width: 1000, height: 1000, sill: 1000 })!
+    const items: Item[] = [
+      { id: 'a', kind: 'base', width: 600, wall: 0, offset: 0, x: 0, y: 0, turned: false },
+      { id: 'b', kind: 'base', width: 600, wall: 0, offset: 3000, x: 0, y: 0, turned: false },
+      { id: 'c', kind: 'island', width: 1200, wall: null, offset: 0, x: 2000, y: 1700, turned: false },
+    ]
+    const next = moveWall(r, 3, 500)!
+    expect(next.openings[0]!.offset).toBe(r.openings[0]!.offset + 500)
+    const moved = carryItems(items, r, next)
+    expect(moved.map((i) => i.offset)).toEqual([500, 3500, 0])
+    expect([moved[2]!.x, moved[2]!.y]).toEqual([2500, 1700])
+    expect(moveWall(next, 3, -500)!.corners).toEqual(r.corners)
+    expect(carryItems(moved, next, moveWall(next, 3, -500)!)).toEqual(items)
+    expect(moveWall(r, 3, -1600)).toBeNull()
+  })
+  it('works out areas', () => {
+    expect(formatArea(areas(room).floor, 'NG')).toBe('12.0 m²')
+    expect(formatArea(areas(room).floor, 'US')).toBe('129 sq ft')
+    expect(areas({ ...room, openSides: [0] }).wall).toBe(10_000 * 2700)
+  })
+})
+
+describe('spacing', () => {
+  const room = shapeRoom('rectangle', 4000, 3000)
+  const unit = (patch: Partial<Item>): Item => ({ id: 'x', kind: 'base', width: 600, wall: 0, offset: 1000, x: 0, y: 0, turned: false, ...patch })
+  const sizes = (items: Item[], item: Item) => Object.fromEntries(gaps(room, 'NG', items, item).map((g) => [g.side, g.size]))
+  it('measures to the nearest wall or cabinet at the same height', () => {
+    const a = unit({})
+    expect(sizes([a], a)).toEqual({ left: 1000, right: 2400, front: 2400 })
+    expect(sizes([a, unit({ id: 'y', offset: 1600 })], a).right).toBe(0)
+    expect(sizes([a, unit({ id: 'y', kind: 'wall', offset: 1600 })], a).right).toBe(2400)
+    expect(sizes([a, unit({ id: 'y', wall: 2, offset: 2400 })], a).front).toBe(1800)
+  })
+  it('sets an exact gap, on every wall and for a turned island', () => {
+    for (const wall of [0, 1, 2, 3]) for (const side of ['left', 'right'] as const) {
+      const item = unit({ wall })
+      const next = setGap(room, 'NG', [item], item, side, 330)!
+      expect(gaps(room, 'NG', [next], next).find((g) => g.side === side)!.size).toBe(330)
+    }
+    for (const turned of [false, true]) for (const side of ['left', 'right', 'front', 'back'] as const) {
+      const island = unit({ kind: 'island', wall: null, width: 1200, x: 2000, y: 1500, turned })
+      const next = setGap(room, 'NG', [island], island, side, 700)!
+      expect(gaps(room, 'NG', [next], next).find((g) => g.side === side)!.size).toBe(700)
+    }
+  })
+  it('puts a copy beside the original', () => {
+    const a = unit({})
+    const copy = duplicateItem(room, 'NG', [a], a)!
+    expect([copy.wall, Math.abs(copy.offset - a.offset), copy.width]).toEqual([0, 600, 600])
+    expect(copy.id).not.toBe(a.id)
+  })
+  it('lays the camera boxes exactly where the plan has them', () => {
+    const r = shapeRoom('l', 4600, 4000)
+    const items = suggest(r, 'NG')
+    const tape = tapeOut(r, 'NG', items)!
+    const ref = walls(r).find((w) => Math.round(w.length) === Math.round(tape.length * 1000))!
+    tape.units.forEach((b, n) => {
+      // Rebuild each corner the way the iPhone does: turn about the vertical, then place.
+      const found = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
+        const [lx, lz] = [(i! * b.width) / 2, (j! * b.depth) / 2]
+        const x = (b.x + lx * Math.cos(b.turn) + lz * Math.sin(b.turn)) * 1000
+        const z = (b.z - lx * Math.sin(b.turn) + lz * Math.cos(b.turn)) * 1000
+        return { x: ref.a.x + ref.d.x * x + ref.n.x * z, y: ref.a.y + ref.d.y * x + ref.n.y * z }
+      })
+      footprint(r, 'NG', items[n]!).corners.forEach((c, i) => {
+        expect(found[i]!.x).toBeCloseTo(c.x, 3)
+        expect(found[i]!.y).toBeCloseTo(c.y, 3)
+      })
+    })
   })
 })

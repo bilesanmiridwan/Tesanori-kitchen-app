@@ -1,6 +1,6 @@
-import { catalogue, PALETTES, type Palette } from './catalog'
-import { footprint, problem, type Item } from './layout'
-import { bounds, wallName, walls, type Point, type Room } from './room'
+import { catalogue, PALETTES, type ItemKind, type Palette } from './catalog'
+import { footprint, gaps, problem, type Item } from './layout'
+import { bounds, shapeRoom, wallName, walls, type Point, type Room } from './room'
 import { formatLength, type Market } from './units'
 
 /** Shapes the app draws with react-native-svg and the quote PDF prints as plain SVG. */
@@ -36,6 +36,15 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
   const shapes: Shape[] = [{ t: 'poly', pts: room.corners, fill: '#fbfaf6' }]
   const spec = catalogue(market)
   const palette = paletteOf(scene.palette)
+  // Floor tiles, 600 mm or 2 ft, to give a sense of scale.
+  const tile = market === 'US' ? 610 : 600
+  for (const axis of ['x', 'y'] as const) {
+    const on = (k: number, t: number) => (axis === 'x' ? { x: k, y: t } : { x: t, y: k })
+    for (let k = tile; k < (axis === 'x' ? width : depth); k += tile) {
+      const hits = crossings(room.corners, axis, k)
+      for (let i = 0; i + 1 < hits.length; i += 2) shapes.push({ t: 'poly', pts: [on(k, hits[i]!), on(k, hits[i + 1]!)], open: true, stroke: '#e9e4d8', sw: unit * 0.2 })
+    }
+  }
 
   const sides = walls(room)
   for (const w of sides) {
@@ -66,10 +75,26 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
       solid(from, w.length + tail)
     }
     if (options.labels !== false) {
-      const p = at(w.length / 2, -thick - unit * 4.5)
+      const color = on ? CLAY : INK
       let angle = (Math.atan2(w.d.y, w.d.x) * 180) / Math.PI
       if (angle > 90.5 || angle < -89.5) angle += 180
-      shapes.push({ t: 'text', ...p, size: unit * 3.3, text: `${wallName(w.index).slice(5)}  ${formatLength(w.length, market)}`, fill: on ? CLAY : INK, rotate: angle, bold: on })
+      const dimension = (from: number, to: number, away: number, size: number, text: string, bold = false) => {
+        const t = -thick - unit * away
+        const wide = text.length * size * 0.56
+        const middle = (from + to) / 2
+        const rule = { t: 'poly' as const, open: true, stroke: on ? CLAY : SOFT, sw: unit * 0.22 }
+        const room = to - from > wide + unit * 2
+        if (room) {
+          shapes.push({ ...rule, pts: [at(from, t), at(middle - wide / 2, t)] }, { ...rule, pts: [at(middle + wide / 2, t), at(to, t)] })
+          shapes.push({ t: 'text', ...at(middle, t), size, text, fill: color, rotate: angle, bold })
+        } else shapes.push({ ...rule, pts: [at(from, t), at(to, t)] })
+        for (const end of [from, to]) shapes.push({ ...rule, pts: [at(end, t - unit), at(end, t + unit)] })
+      }
+      const cuts = w.open ? [] : room.openings.filter((o) => o.wall === w.index).flatMap((o) => [o.offset, o.offset + o.width])
+      const stops = [0, ...cuts.sort((x, y) => x - y), w.length].filter((v, i, all) => i === 0 || v - all[i - 1]! > 1)
+      const split = stops.length > 2
+      if (split) for (let i = 0; i + 1 < stops.length; i++) dimension(stops[i]!, stops[i + 1]!, 3, unit * 2.7, formatLength(stops[i + 1]! - stops[i]!, market).replace(' mm', ''))
+      dimension(0, w.length, split ? 7.5 : 4.5, unit * 3.2, `${wallName(w.index).slice(5)}  ${formatLength(w.length, market)}`, true)
     }
   }
   if (options.existing) for (const e of room.existing) {
@@ -96,8 +121,41 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
     if (item.kind === 'hob') for (const [s, t] of [[0.28, 170], [0.72, 170], [0.28, 420], [0.72, 420]] as const) line(ring(at(item.width * s, t), 80))
     if (!['base', 'drawers', 'sink', 'hob'].includes(item.kind)) shapes.push({ t: 'text', ...f.centre, size: unit * 2.4, text: f.spec.short, fill: INK })
   }
-  const pad = options.labels === false ? unit * 4 : unit * 10
+  const chosen = items.find((i) => i.id === scene.selected)
+  if (chosen && options.labels !== false) for (const g of gaps(room, market, items, chosen)) {
+    if (g.size < 20) continue
+    const text = formatLength(g.size, market).replace(' mm', '')
+    const size = unit * 2.9
+    const [w, h] = [text.length * size * 0.3 + unit, size * 0.72]
+    const c = { x: (g.from.x + g.to.x) / 2, y: (g.from.y + g.to.y) / 2 }
+    shapes.push({ t: 'poly', pts: [g.from, g.to], open: true, stroke: CLAY, sw: unit * 0.45 })
+    shapes.push({ t: 'poly', pts: [{ x: c.x - w, y: c.y - h }, { x: c.x + w, y: c.y - h }, { x: c.x + w, y: c.y + h }, { x: c.x - w, y: c.y + h }], fill: '#ffffff', stroke: CLAY, sw: unit * 0.3 })
+    shapes.push({ t: 'text', ...c, size, text, fill: INK, bold: true })
+  }
+  const pad = options.labels === false ? unit * 4 : 100 + unit * 10
   return { shapes, box: { x: -pad, y: -pad, width: width + pad * 2, height: depth + pad * 2 } }
+}
+
+/** Where a grid line crosses an outline, in order. */
+function crossings(corners: Point[], axis: 'x' | 'y', k: number) {
+  const other = axis === 'x' ? 'y' : 'x'
+  const hits: number[] = []
+  corners.forEach((a, i) => {
+    const b = corners[(i + 1) % corners.length]!
+    if (a[axis] > k !== b[axis] > k) hits.push(a[other] + ((k - a[axis]) / (b[axis] - a[axis])) * (b[other] - a[other]))
+  })
+  return hits.sort((x, y) => x - y)
+}
+
+const BLANK: Room = { ...shapeRoom('rectangle', 6000, 6000), openSides: [0, 1, 2, 3] }
+
+/** A picture of one cabinet for the catalogue, in the design's own colours. */
+export function itemDrawing(kind: ItemKind, market: Market, palette: string): Drawing {
+  const item: Item = { id: kind, kind, width: catalogue(market)[kind].widths[0]!, wall: kind === 'island' ? null : 0, offset: 2000, x: 3000, y: 3000, turned: false }
+  const shapes = spaceDrawing({ room: BLANK, items: [item], market, palette }, 35, 24).shapes.slice(1)
+  const pts = shapes.flatMap((s) => (s.t === 'poly' ? s.pts : []))
+  const { minX, minY, width, depth } = bounds(pts)
+  return { shapes, box: { x: minX - 30, y: minY - 30, width: width + 60, height: depth + 60 } }
 }
 
 const ring = (c: Point, r: number) => Array.from({ length: 16 }, (_, i) => ({ x: c.x + Math.cos((i * Math.PI) / 8) * r, y: c.y + Math.sin((i * Math.PI) / 8) * r }))

@@ -1,7 +1,7 @@
 import { catalogue, PALETTES } from './catalog'
 import { checks, worktopLength, type Design } from './layout'
-import { wallName, walls } from './room'
-import { formatLength, formatWidth, MARKETS } from './units'
+import { areas, wallName, walls } from './room'
+import { formatArea, formatLength, formatWidth, MARKETS } from './units'
 
 export interface Contact {
   name: string
@@ -54,6 +54,7 @@ export function quoteText(design: Design, contact: Contact): string {
     '',
     `ROOM (${source})`,
     `Ceiling: ${len(room.height)}`,
+    `Floor area: ${formatArea(areas(room).floor, market)}`,
     ...sides.map((w) => {
       const holes = room.openings.filter((o) => o.wall === w.index).map((o) => `${o.kind} ${len(o.width)} wide at ${len(o.offset)}`)
       return `${wallName(w.index)}: ${len(w.length)}${w.open ? ' (open side)' : ''}${holes.length ? `; ${holes.join('; ')}` : ''}`

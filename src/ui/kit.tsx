@@ -72,12 +72,12 @@ export function Field({ label, error, style, ...input }: TextInputProps & { labe
 }
 
 /** A length that is checked when the person leaves the field. `onChange` returns an error, or null when accepted. */
-export function LengthField({ label, value, market, onChange, style }: { label: string; value: number; market: Market; onChange: (mm: number) => string | null; style?: StyleProp<ViewStyle> }) {
+export function LengthField({ label, value, market, onChange, style, allowZero }: { label: string; value: number; market: Market; allowZero?: boolean; onChange: (mm: number) => string | null; style?: StyleProp<ViewStyle> }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState<string>()
   const finish = () => {
     if (draft === null) return
-    const mm = parseLength(draft, market)
+    const mm = allowZero && /^0+(\.0+)?\s*(mm|cm|m|″|"|in)?$/.test(draft.trim()) ? 0 : parseLength(draft, market)
     if (mm === null) return setError(market === 'NG' ? 'Type a length such as 3600.' : 'Type a length such as 12′ 6″.')
     const problem = mm === value ? null : onChange(mm)
     setError(problem ?? undefined)
@@ -97,6 +97,15 @@ export function LengthField({ label, value, market, onChange, style }: { label: 
       keyboardType={market === 'NG' ? 'numbers-and-punctuation' : 'default'}
       selectTextOnFocus
     />
+  )
+}
+
+export function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <View accessible accessibilityLabel={`${label}: ${value}`}>
+      <Text style={{ fontFamily: F.serif, fontSize: 28, color: C.ink }}>{value}</Text>
+      <Text style={styles.label}>{label}</Text>
+    </View>
   )
 }
 

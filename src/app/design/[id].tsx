@@ -2,16 +2,20 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { catalogue, PALETTES, type ItemKind } from '../../core/catalog'
-import { bestTurn, type Scene } from '../../core/drawing'
-import { addItem, checks, problem, suggest, type Design, type Item } from '../../core/layout'
+import { bestTurn, itemDrawing, type Scene } from '../../core/drawing'
+import { addItem, checks, duplicateItem, gaps, problem, setGap, suggest, type Design, type Item, type Side } from '../../core/layout'
 import { wallName } from '../../core/room'
 import { formatLength, formatWidth } from '../../core/units'
+import { canTapeOut, showInRoom } from '../../scanner'
 import { useHistory, useStore } from '../../state/store'
 import { PlanCanvas, SpaceCanvas } from '../../ui/Canvas'
-import { Body, Button, C, Card, Choice, F, styles, Title } from '../../ui/kit'
+import { DrawingView } from '../../ui/DrawingView'
+import { Body, Button, C, Card, Choice, F, LengthField, styles, Title } from '../../ui/kit'
 import { Missing, Workspace } from '../../ui/Screen'
 
 const KINDS: ItemKind[] = ['base', 'drawers', 'sink', 'hob', 'dishwasher', 'wall', 'hood', 'larder', 'fridge', 'island']
+
+const SIDES: Record<Side, string> = { left: 'Space to the left', right: 'Space to the right', front: 'Space in front', back: 'Space behind' }
 
 export default function DesignScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -49,7 +53,26 @@ function Editor({ design }: { design: Design }) {
     commit([...items, next])
     setSelected(next.id)
   }
-  const nudge = market === 'US' ? 25 : 50
+  const duplicate = (from: Item) => {
+    const next = duplicateItem(room, market, items, from)
+    if (!next) return setMessage(`There is no space for another ${spec[from.kind].name.toLowerCase()} this size.`)
+    commit([...items, next])
+    setSelected(next.id)
+  }
+  /** Moves an item to leave an exact gap. Returns the reason when it cannot. */
+  const space = (from: Item, side: Side, size: number) => {
+    const next = setGap(room, market, items, from, side, size)
+    const reason = next ? problem(room, market, next, items) : 'It cannot move that way.'
+    if (next && !reason) replace(next)
+    return reason
+  }
+  const inRoom = async () => {
+    try {
+      await showInRoom(design)
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'The camera view did not open. Try again.')
+    }
+  }
 
   return (
     <Workspace
@@ -76,6 +99,7 @@ function Editor({ design }: { design: Design }) {
         </View>
       }
     >
+      {canTapeOut() && items.length ? <Button kind="fill" label="See it in my room" hint="Shows the kitchen at full size through the camera" onPress={inRoom} /> : null}
       {message ? <View style={{ backgroundColor: C.sand, borderRadius: 12, padding: 14 }} accessibilityLiveRegion="polite"><Body>{message}</Body></View> : null}
 
       {item ? (
@@ -91,17 +115,14 @@ function Editor({ design }: { design: Design }) {
               <Chip key={w} label={formatWidth(w, market)} on={w === item.width} onPress={() => w !== item.width && attempt({ ...item, width: w })} />
             ))}
           </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            {gaps(room, market, items, item).filter((g) => item.wall === null || g.side !== 'front').map((g) => (
+              <LengthField key={item.id + g.side} label={SIDES[g.side]} value={g.size} market={market} allowZero style={{ flexGrow: 1, flexBasis: 130 }} onChange={(size) => space(item, g.side, size)} />
+            ))}
+          </View>
           <View style={styles.row}>
-            {item.wall === null ? (
-              <>
-                {([['Left', -nudge, 0], ['Right', nudge, 0], ['Up', 0, -nudge], ['Down', 0, nudge]] as const).map(([label, dx, dy]) => (
-                  <Button key={label} small kind="line" label={label} onPress={() => attempt({ ...item, x: item.x + dx, y: item.y + dy })} />
-                ))}
-                <Button small kind="line" label="Turn" onPress={() => attempt({ ...item, turned: !item.turned })} />
-              </>
-            ) : (
-              ([['Move back', -nudge], ['Move along', nudge]] as const).map(([label, by]) => <Button key={label} small kind="line" label={label} onPress={() => attempt({ ...item, offset: item.offset + by })} />)
-            )}
+            {item.wall === null ? <Button small kind="line" label="Turn" onPress={() => attempt({ ...item, turned: !item.turned })} /> : null}
+            <Button small kind="line" label="Duplicate" onPress={() => duplicate(item)} />
             <Button small kind="line" label="Remove" onPress={() => { commit(items.filter((i) => i.id !== item.id)); setSelected(null) }} />
           </View>
         </Card>
@@ -109,8 +130,8 @@ function Editor({ design }: { design: Design }) {
 
       <View style={{ gap: 14 }}>
         <Title size={24} level={2}>Add to the kitchen</Title>
-        <Body tone="soft">{wall === null ? 'Tap a wall on the plan to choose where the next cabinet goes. Drag any cabinet to move it.' : `New cabinets go on ${wallName(wall)} when there is space.`}</Body>
-        <View style={styles.row}>{KINDS.map((k) => <Button key={k} small kind="line" label={spec[k].name} hint="Adds it to the kitchen" onPress={() => add(k)} />)}</View>
+        <Body tone="soft">{wall === null ? 'Tap a wall on the plan to choose where the next cabinet goes. Drag any cabinet to move it, or tap it to set exact spacing.' : `New cabinets go on ${wallName(wall)} when there is space.`}</Body>
+        <Catalogue market={market} palette={palette} onAdd={add} />
         <View style={styles.row}>
           <Button small label={items.length ? 'Suggest a new layout' : 'Suggest a layout'} onPress={() => { commit(suggest(room, market)); setSelected(null) }} />
           {items.length ? <Button small kind="line" label="Clear all" onPress={() => { commit([]); setSelected(null) }} /> : null}
@@ -149,5 +170,20 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
     <Pressable accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: on }} aria-checked={on} onPress={onPress} style={{ minHeight: 44, minWidth: 60, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: on ? C.forest : C.line, backgroundColor: on ? C.forest : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ fontFamily: F.medium, fontSize: 14, color: on ? C.paper : C.ink }}>{label}</Text>
     </Pressable>
+  )
+}
+
+/** Pictures of each cabinet in the chosen colours. Tap one to add it. */
+function Catalogue({ market, palette, onAdd }: { market: Design['market']; palette: string; onAdd: (kind: ItemKind) => void }) {
+  const pictures = useMemo(() => KINDS.map((kind) => ({ kind, name: catalogue(market)[kind].name, drawing: itemDrawing(kind, market, palette) })), [market, palette])
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+      {pictures.map(({ kind, name, drawing }) => (
+        <Pressable key={kind} accessibilityRole="button" accessibilityLabel={`Add ${name.toLowerCase()}`} onPress={() => onAdd(kind)} style={({ pressed }) => ({ flexGrow: 1, flexBasis: '29%', maxWidth: '32%', padding: 10, gap: 8, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: pressed ? C.mist : C.card })}>
+          <View style={{ height: 72 }}><DrawingView drawing={drawing} label="" /></View>
+          <Text style={{ fontFamily: F.medium, fontSize: 13, color: C.ink, textAlign: 'center' }}>{name}</Text>
+        </Pressable>
+      ))}
+    </View>
   )
 }

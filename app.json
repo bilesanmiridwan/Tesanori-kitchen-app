@@ -12,7 +12,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.tesanori.kitchen",
       "infoPlist": {
-        "NSCameraUsageDescription": "TESANORI Kitchen uses the camera and LiDAR scanner to measure your kitchen. The scan stays on your phone until you send a quote request.",
+        "NSCameraUsageDescription": "TESANORI Kitchen uses the camera and LiDAR scanner to measure your kitchen and to show your new design in the room. Scans stay on your phone until you send a quote request.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },

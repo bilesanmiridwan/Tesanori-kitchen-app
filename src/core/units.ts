@@ -64,3 +64,6 @@ function positive(mm: number) {
   const value = Math.round(mm)
   return value > 0 ? value : null
 }
+
+export const formatArea = (squareMm: number, market: Market) =>
+  market === 'US' ? `${Math.round(squareMm / 92_903.04)} sq ft` : `${(squareMm / 1e6).toFixed(1)} m²`
