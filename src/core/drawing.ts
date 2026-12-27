@@ -1,12 +1,12 @@
 import { catalogue, type ItemKind } from './catalog'
 import { footprint, gaps, problem, type Item } from './layout'
-import { decor, type Finish } from './materials'
-import { bounds, shapeRoom, wallName, walls, type Point, type Room } from './room'
+import { decor, type Finish, type Slot } from './materials'
+import { bounds, insideOutline, shapeRoom, wallName, walls, type Point, type Room } from './room'
 import { formatLength, type Market } from './units'
 
 /** Shapes the app draws with react-native-svg and the quote PDF prints as plain SVG. */
 export type Shape =
-  | { t: 'poly'; pts: Point[]; fill?: string; stroke?: string; sw?: number; dash?: string; open?: boolean; opacity?: number }
+  | { t: 'poly'; pts: Point[]; fill?: string; stroke?: string; sw?: number; dash?: string; open?: boolean; opacity?: number; id?: string; slot?: Slot }
   | { t: 'text'; x: number; y: number; size: number; text: string; fill: string; rotate?: number; bold?: boolean }
 export interface Drawing {
   shapes: Shape[]
@@ -186,6 +186,7 @@ interface Solid {
   plan: Point[]
   z0: number
   z1: number
+  id?: string
   draw: () => void
 }
 
@@ -204,6 +205,11 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
   const facing = (n: Point) => n.x * toViewer.x + n.y * toViewer.y
   const shapes: Shape[] = []
   const face = (pts: [Point, number][], fill: string, stroke = INK, sw = 5) => shapes.push({ t: 'poly', pts: pts.map(([p, z]) => project(p, z)), fill, stroke, sw })
+  /** Marks the last face with the part of the kitchen it shows, so a tap can find it. */
+  const tag = (slot: Slot) => {
+    const last = shapes[shapes.length - 1]
+    if (last?.t === 'poly') last.slot = slot
+  }
   const solids: Solid[] = []
   const spec = catalogue(market)
 
@@ -215,7 +221,10 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
       plan: [at(0, -20), at(w.length, -20), at(w.length), at(0)], z0: 0, z1: room.height,
       draw: () => {
         quad(0, w.length, 0, room.height, shade('#ece7dc', 0.93 + 0.07 * Math.abs(w.d.x)))
-        for (const i of items) if (i.wall === w.index && spec[i.kind].worktop) quad(i.offset, i.offset + i.width, spec.base.height, spec.wall.z, palette.splashback, palette.splashback)
+        for (const i of items) if (i.wall === w.index && spec[i.kind].worktop) {
+          quad(i.offset, i.offset + i.width, spec.base.height, spec.wall.z, palette.splashback, palette.splashback)
+          tag('splashback')
+        }
         for (const o of room.openings) if (o.wall === w.index) {
           quad(o.offset, o.offset + o.width, o.sill, o.sill + o.height, o.kind === 'window' ? '#dfe8e6' : o.kind === 'door' ? '#d8cfbd' : '#fbfaf6', INK)
           if (o.kind === 'window') quad(o.offset + o.width / 2, o.offset + o.width / 2, o.sill, o.sill + o.height, '#fff', INK)
@@ -233,10 +242,11 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
     const slab = f.spec.worktop ? 40 : 0
     const steel = '#b9bcb6'
     const body = { fridge: steel, hood: steel, dishwasher: palette.lower, hob: market === 'US' ? steel : palette.lower, wall: palette.upper, larder: palette.upper }[item.kind as string] ?? palette.lower
+    const slot: Slot | null = body === steel ? null : item.kind === 'wall' || item.kind === 'larder' ? 'upper' : 'lower'
     const line = chosen ? CLAY : contrast(body)
     const sw = chosen ? 14 : 5
     solids.push({
-      plan: f.corners, z0: z, z1: top,
+      plan: f.corners, z0: z, z1: top, id: item.id,
       draw: () => {
         const sides: [Point, [number, number], [number, number], number, boolean][] = [
           [f.v, [0, f.depth], [f.width, f.depth], 1, true],
@@ -248,10 +258,15 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
           if (facing(n) <= 0.01) continue
           const [A, B] = [at(...p), at(...q)]
           face([[A, z], [B, z], [B, top - slab], [A, top - slab]], shade(body, light), line, sw)
-          if (slab) face([[A, top - slab], [B, top - slab], [B, top], [A, top]], shade(palette.worktop, light), line, sw)
+          if (slot) tag(slot)
+          if (slab) {
+            face([[A, top - slab], [B, top - slab], [B, top], [A, top]], shade(palette.worktop, light), line, sw)
+            tag('worktop')
+          }
           if (front) fronts(item, f.width, z, top - slab, (s, h) => project(at(s, f.depth), h), line)
         }
         face([[at(0, 0), top], [at(f.width, 0), top], [at(f.width, f.depth), top], [at(0, f.depth), top]], slab ? palette.worktop : shade(body, 1.06), line, sw)
+        if (slab || slot) tag(slab ? 'worktop' : slot!)
         const flat = (pts: Point[], fill: string) => shapes.push({ t: 'poly', pts: pts.map((p) => project(p, top)), fill, stroke: INK, sw: 4 })
         if (item.kind === 'sink') flat([at(f.width * 0.18, 110), at(f.width * 0.82, 110), at(f.width * 0.82, 480), at(f.width * 0.18, 480)], '#9fa49d')
         if (item.kind === 'hob') {
@@ -295,7 +310,11 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
   }
 
   shapes.push({ t: 'poly', pts: room.corners.map((p) => project(p, 0)), fill: '#d9cdb8', stroke: SOFT, sw: 6 })
-  for (const s of backToFront(solids, toViewer)) s.draw()
+  for (const s of backToFront(solids, toViewer)) {
+    const from = shapes.length
+    s.draw()
+    if (s.id) for (const shape of shapes.slice(from)) if (shape.t === 'poly') shape.id = s.id
+  }
 
   // Frame the full turning circle, so the view does not jump in size while it rotates.
   const { width, depth } = bounds(room.corners)
@@ -303,6 +322,19 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
   const reach = Math.hypot(width, depth) / 2 + 150
   const up = room.height * ce
   return { shapes, box: { x: centre.x - reach, y: centre.y - reach * se - up, width: reach * 2, height: reach * 2 * se + up + 60 } }
+}
+
+/** What a tap on the 3D picture lands on: the front-most cabinet and the part of it, or a splashback. */
+export function hit({ shapes }: Drawing, p: Point): { id?: string; slot?: Slot } | null {
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    const s = shapes[i]!
+    // Lines, handles, sinks and rings on top of a face have no part of their own: look through them.
+    if (s.t !== 'poly' || !s.fill || s.open || !insideOutline(s.pts, p, 0)) continue
+    if (s.slot) return { id: s.id, slot: s.slot }
+    if (s.id) return { id: s.id, slot: shapes.slice(0, i).reverse().find((o): o is Extract<Shape, { t: 'poly' }> => o.t === 'poly' && o.id === s.id && !!o.slot && insideOutline(o.pts, p, 0))?.slot }
+    return null
+  }
+  return null
 }
 
 /** The corner view that shows the most cabinets, so the first 3D picture is not of their backs. */

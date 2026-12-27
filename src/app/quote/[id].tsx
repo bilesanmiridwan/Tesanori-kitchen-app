@@ -6,6 +6,7 @@ import { checks, worktopLength, type Design } from '../../core/layout'
 import { decorLabel, finishName, materials } from '../../core/materials'
 import { contactErrors, quoteText, schedule, type Contact } from '../../core/quote'
 import { formatLength, formatWidth, MARKETS } from '../../core/units'
+import { designLink } from '../../share'
 import { sendByEmail, sendByWhatsApp, type Sent } from '../../send'
 import { useStore } from '../../state/store'
 import { DrawingView } from '../../ui/DrawingView'
@@ -39,7 +40,7 @@ function Quote({ design }: { design: Design }) {
     setBusy(true)
     try {
       const text = quoteText(design, contact)
-      const sent: Sent = how === 'email' ? await sendByEmail(design, contact.name, text) : await sendByWhatsApp(text)
+      const sent: Sent = how === 'email' ? await sendByEmail(design, contact.name, text) : await sendByWhatsApp(`${text}\n\nOpen this design: ${designLink(design)}`)
       if (sent === 'sent') setResult({ text: 'Your request is on its way. We reply by email.' })
       if (sent === 'opened') setResult({ text: `Your request is ready in ${how === 'email' ? 'your email app' : 'WhatsApp'}. Press send there to finish.` })
     } catch {

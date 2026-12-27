@@ -14,7 +14,8 @@ interface Store {
   market: Market
   setMarket: (m: Market) => void
   designs: Design[]
-  create: (room: Room) => string
+  /** Saves a new design. `from` brings cabinets, finishes, a name or a market with it. */
+  create: (room: Room, from?: Partial<Pick<Design, 'name' | 'market' | 'items' | 'finish'>>) => string
   update: (id: string, change: Partial<Design>) => void
   remove: (id: string) => void
 }
@@ -53,11 +54,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setMarketState(m)
     AsyncStorage.setItem(MARKET_KEY, m).catch(() => setSaveFailed(true))
   }, [])
-  const create = useCallback((room: Room) => {
+  const create = useCallback((room: Room, from?: Partial<Pick<Design, 'name' | 'market' | 'items' | 'finish'>>) => {
     const now = new Date()
     const id = now.getTime().toString(36)
     const label = room.source === 'sample' ? 'Sample kitchen' : `Kitchen, ${now.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
-    setDesigns((all) => [{ id, name: label, market, room, items: [], finish: presetFinish('forest-oak'), notes: '', updated: now.toISOString() }, ...all])
+    setDesigns((all) => [{ id, name: from?.name ?? label, market: from?.market ?? market, room, items: from?.items ?? [], finish: from?.finish ?? presetFinish('forest-oak'), notes: '', updated: now.toISOString() }, ...all])
     return id
   }, [market])
   const update = useCallback((id: string, change: Partial<Design>) => {

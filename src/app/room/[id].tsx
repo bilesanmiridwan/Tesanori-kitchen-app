@@ -36,6 +36,8 @@ export default function RoomScreen() {
     if (!next) return failure
     setMessage(undefined)
     setPast([...past.slice(-29), { room, items: design.items }])
+    // A ready-made room becomes the customer's own once they change it. The sample scan stays a sample.
+    if (next.source === 'sample' && !next.existing.length) next = { ...next, source: 'measured' }
     update(design.id, { room: next, items: carryItems(design.items, room, next) })
     return null
   }
@@ -74,7 +76,7 @@ export default function RoomScreen() {
       {tab === 'walls' ? (
         <>
           <Body tone="soft" size={14}>
-            {room.source === 'scan' ? 'Scans can be a little out. Check the longest walls with a tape measure.' : room.source === 'sample' ? 'A made-up room, to show what a scan gives you. Dashed shapes are the old kitchen.' : 'Drag a wall on the plan, or type its exact length.'}
+            {room.source === 'scan' ? 'Scans can be a little out. Check the longest walls with a tape measure.' : room.source === 'sample' && !room.existing.length ? 'Change these to your own wall lengths. The cabinets come with you.' : room.source === 'sample' ? 'A made-up room, to show what a scan gives you. Dashed shapes are the old kitchen.' : 'Drag a wall on the plan, or type its exact length.'}
           </Body>
           <View style={styles.fields}>
             {sides.filter((w) => !w.open).map((w) => (

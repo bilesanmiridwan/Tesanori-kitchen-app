@@ -18,11 +18,13 @@
     },
     "web": { "bundler": "metro", "output": "single", "favicon": "./assets/favicon.png" },
     "plugins": [
-      "expo-router",
+      ["expo-router", { "asyncRoutes": { "web": false } }],
       "expo-font",
       "expo-mail-composer",
       ["expo-splash-screen", { "backgroundColor": "#1c2a1d", "image": "./assets/splash.png", "imageWidth": 180 }]
     ],
-    "experiments": { "typedRoutes": true }
+    "experiments": { "typedRoutes": true },
+    "owner": "bilefresh",
+    "extra": { "eas": { "projectId": "c349ee3d-c4db-4ca6-a48c-7c2d5b7f45f5" } }
   }
 }

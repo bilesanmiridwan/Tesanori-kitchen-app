@@ -196,6 +196,8 @@ export function TabPage({ title, end, children }: { title: string; end?: ReactNo
 /** A small sheet over the current screen, for a short list of actions. */
 export function Popup({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {
   const inset = useSafeAreaInsets()
+  // On the web a fade-out never ends if the next screen covers this one first, so take it away at once.
+  if (Platform.OS === 'web' && !open) return null
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={pad} style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>

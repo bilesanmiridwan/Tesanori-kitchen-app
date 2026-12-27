@@ -1,48 +1,40 @@
 import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
-import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { bestTurn, cropped, spaceDrawing } from '../../core/drawing'
 import { addItem, suggest, type Design } from '../../core/layout'
 import { presetFinish } from '../../core/materials'
 import { addOpening, shapeRoom } from '../../core/room'
-import { SAMPLE_SCAN } from '../../core/sample'
-import { roomFromScan, type ScanResult } from '../../core/scan'
+import { starters } from '../../core/starters'
 import { MARKETS, type Market } from '../../core/units'
-import { canScan, scanRoom } from '../../scanner'
+import { shareDesign } from '../../share'
 import { useStore } from '../../state/store'
 import { LineToLight, Masthead, Seal } from '../../ui/Brand'
 import { DrawingView } from '../../ui/DrawingView'
 import { Icon } from '../../ui/Icon'
-import { Body, Button, C, F, Field, Group, Notice, Row } from '../../ui/kit'
+import { Body, Button, C, F, Field, Group, Notice, Row, Title } from '../../ui/kit'
 import { Popup, TabPage } from '../../ui/Screen'
+import { StarterCard } from '../../ui/Starters'
 
 export default function Kitchens() {
-  const { ready, market, designs, create, update, remove } = useStore()
+  const { ready, market, designs, update, remove } = useStore()
   const wide = useWindowDimensions().width >= 700
-  const [adding, setAdding] = useState(false)
   const [menu, setMenu] = useState<{ design: Design; step: 'menu' | 'rename' | 'delete' } | null>(null)
   const [name, setName] = useState('')
-  const [error, setError] = useState<string>()
+  const [note, setNote] = useState<string>()
 
-  const open = (result: ScanResult | null, sample = false) => {
-    if (!result) return
-    if (!result.ok) return setError(result.reason)
-    setAdding(false)
-    router.push({ pathname: '/room/[id]', params: { id: create(sample ? { ...result.room, source: 'sample' } : result.room), notes: result.notes.join(' ') } })
-  }
-  const scan = async () => {
-    setError(undefined)
+  const start = () => router.push('/start')
+  const share = async (design: Design) => {
     try {
-      open(await scanRoom())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'The scan did not finish. Try again.')
+      const done = await shareDesign(design)
+      if (done === 'copied') setNote('Link copied. Paste it in a message: whoever opens it gets their own copy.')
+      else close()
+    } catch {
+      setNote('The link could not be copied. Try again.')
     }
   }
-  const start = () => {
-    setError(undefined)
-    setAdding(true)
-  }
   const more = (design: Design) => {
+    setNote(undefined)
     setName(design.name)
     setMenu({ design, step: 'menu' })
   }
@@ -61,25 +53,26 @@ export default function Kitchens() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
             {rest.map((d) => <View key={d.id} style={{ width: wide ? '31.5%' : '47.5%' }}><Saved design={d} onMore={() => more(d)} /></View>)}
           </View>
+          <View style={{ gap: 10 }}>
+            <Title size={24} level={2}>Finished kitchens to start from</Title>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 12 }}>
+              {starters(market).map((s) => <View key={s.key} style={{ width: 176 }}><StarterCard starter={s} /></View>)}
+            </ScrollView>
+          </View>
         </TabPage>
       ) : <Welcome market={market} onStart={start} />}
       {latest ? <View style={{ position: 'absolute', right: 16, bottom: 16 }}><Button icon="plus" label="New kitchen" onPress={start} /></View> : null}
 
-      <Popup title="New kitchen" open={adding} onClose={() => setAdding(false)}>
-        {error ? <Notice>{error}</Notice> : null}
-        <Group>
-          {canScan() ? <Row icon="scan" name="Scan the room" note="Walk round with your iPhone. It measures for you." onPress={scan} /> : null}
-          <Row icon="ruler" name="Enter measurements" note="Type in the wall lengths." onPress={() => { setAdding(false); router.push('/measure') }} />
-          <Row icon="kitchens" name="Try a sample kitchen" note="See how it works with a made-up room." onPress={() => open(roomFromScan(SAMPLE_SCAN), true)} />
-        </Group>
-      </Popup>
-
       <Popup title={menu?.step === 'rename' ? 'Rename' : menu?.step === 'delete' ? 'Delete kitchen?' : (menu?.design.name ?? '')} open={menu !== null} onClose={close}>
         {menu?.step === 'menu' ? (
+          <>
+          {note ? <Notice>{note}</Notice> : null}
           <Group>
+            <Row icon="share" name="Share" note="Send a link to this kitchen." onPress={() => share(menu.design)} />
             <Row icon="edit" name="Rename" onPress={() => setMenu({ ...menu, step: 'rename' })} />
             <Row icon="trash" name="Delete" onPress={() => setMenu({ ...menu, step: 'delete' })} />
           </Group>
+          </>
         ) : null}
         {menu?.step === 'rename' ? <><Field label="Name" value={name} onChangeText={setName} autoFocus selectTextOnFocus maxLength={60} returnKeyType="done" onSubmitEditing={rename} /><Button label="Save" disabled={!name.trim()} onPress={rename} /></> : null}
         {menu?.step === 'delete' ? <><Body>“{menu.design.name}” will be removed from this device. This cannot be undone.</Body><Button label="Delete" onPress={() => { remove(menu.design.id); close() }} /><Button kind="line" label="Keep it" onPress={close} /></> : null}

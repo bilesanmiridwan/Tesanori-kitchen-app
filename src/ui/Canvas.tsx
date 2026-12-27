@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { View, type GestureResponderEvent } from 'react-native'
-import { planDrawing, spaceDrawing, type Drawing, type Scene } from '../core/drawing'
+import { hit, planDrawing, spaceDrawing, type Drawing, type Scene } from '../core/drawing'
 import { carryItems, dragItem, footprint, problem, type Item } from '../core/layout'
+import type { Slot } from '../core/materials'
 import { distanceToSegment, insideOutline, moveWall, walls, type Point, type Room } from '../core/room'
 import { DrawingView } from './DrawingView'
 
@@ -113,30 +114,61 @@ export function PlanCanvas(props: PlanProps) {
   )
 }
 
-/** Drag sideways to walk around the room, up and down to raise or lower the eye. */
-export function SpaceCanvas({ scene, view, onView }: { scene: Scene; view: { turn: number; tilt: number }; onView: (v: { turn: number; tilt: number }) => void }) {
-  const from = useRef<{ view: typeof view; page: Point } | null>(null)
+export interface Tapped {
+  id?: string
+  slot?: Slot
+}
+interface SpaceProps {
+  scene: Scene
+  view: { turn: number; tilt: number }
+  onView: (v: { turn: number; tilt: number }) => void
+  onTap?: (tapped: Tapped | null) => void
+  /** Choices for what was tapped. They sit low, over the floor, so the kitchen stays in view. */
+  dock?: ReactNode
+}
+
+/** Drag to walk around the room or raise the eye. Tap a cabinet, worktop or splashback to change it. */
+export function SpaceCanvas({ scene, view, onView, onTap, dock }: SpaceProps) {
+  const from = useRef<{ view: typeof view; page: Point; at: Point; moved: boolean } | null>(null)
+  const [size, setSize] = useState({ width: 1, height: 1 })
   const drawing = useMemo(() => spaceDrawing(scene, view.turn, view.tilt), [scene, view])
+  const { box } = drawing
+  const scale = Math.min(size.width / box.width, size.height / box.height)
+  const left = (size.width - box.width * scale) / 2
+  const top = (size.height - box.height * scale) / 2
   return (
-    <View
-      testID="space"
-      style={{ flex: 1, touchAction: 'none', userSelect: 'none', cursor: 'grab' } as object}
-      onStartShouldSetResponder={() => true}
-      onMoveShouldSetResponder={() => true}
-      onResponderTerminationRequest={() => false}
-      onResponderGrant={(e) => {
-        from.current = { view, page: { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY } }
-      }}
-      onResponderMove={(e) => {
-        const start = from.current
-        if (!start) return
-        onView({
-          turn: start.view.turn + (e.nativeEvent.pageX - start.page.x) * 0.45,
-          tilt: Math.max(14, Math.min(80, start.view.tilt + (e.nativeEvent.pageY - start.page.y) * 0.25)),
-        })
-      }}
-    >
-      <DrawingView drawing={drawing} label="Kitchen in 3D" />
+    <View style={{ flex: 1 }} onLayout={(e) => setSize(e.nativeEvent.layout)}>
+      <View
+        testID="space"
+        style={{ flex: 1, touchAction: 'none', userSelect: 'none', cursor: 'grab' } as object}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={(e) => {
+          const { pageX, pageY, locationX, locationY } = e.nativeEvent
+          from.current = { view, page: { x: pageX, y: pageY }, at: { x: locationX, y: locationY }, moved: false }
+        }}
+        onResponderMove={(e) => {
+          const start = from.current
+          if (!start) return
+          const dx = e.nativeEvent.pageX - start.page.x
+          const dy = e.nativeEvent.pageY - start.page.y
+          if (!start.moved && Math.hypot(dx, dy) < 6) return
+          if (!start.moved) onTap?.(null)
+          start.moved = true
+          onView({ turn: start.view.turn + dx * 0.45, tilt: Math.max(14, Math.min(80, start.view.tilt + dy * 0.25)) })
+        }}
+        onResponderRelease={() => {
+          const start = from.current
+          from.current = null
+          if (!start || start.moved || !onTap) return
+          onTap(hit(drawing, { x: box.x + (start.at.x - left) / scale, y: box.y + (start.at.y - top) / scale }))
+        }}
+        onResponderTerminate={() => { from.current = null }}
+      >
+        <DrawingView drawing={drawing} label="Kitchen in 3D" />
+      </View>
+      {dock ? <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', pointerEvents: 'box-none' }}>{dock}</View> : null}
     </View>
   )
 }
