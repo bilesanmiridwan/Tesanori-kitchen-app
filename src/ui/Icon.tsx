@@ -3,6 +3,7 @@ import { C } from './kit'
 
 /** One hand-drawn line set, 24 by 24. */
 const PATHS = {
+  heart: 'M12 20S4 15 4 9a4 4 0 018-1.500A4 4 0 0120 9c0 6-8 11-8 11z',
   back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', down: 'M5 9l7 7 7-7', close: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', check: 'M5 12.5l4.5 4.5L19 7.5',
   undo: 'M8 5L4 9l4 4M4 9h10a5.5 5.5 0 010 11H9', redo: 'M16 5l4 4-4 4M20 9H10a5.5 5.5 0 000 11h5', turn: 'M20 12a8 8 0 11-2.6-5.9M20 3.5V7.5h-4',
   more: 'M5 12h.01M12 12h.01M19 12h.01', copy: 'M9 9h11v11H9zM15 9V4H4v11h5', trash: 'M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13', edit: 'M4 20l1-4L16 5l3 3L8 19z',
@@ -15,10 +16,10 @@ const PATHS = {
 } as const
 export type IconName = keyof typeof PATHS
 
-export function Icon({ name, size = 24, color = C.ink }: { name: IconName; size?: number; color?: string }) {
+export function Icon({ name, size = 24, color = C.ink, fill = 'none' }: { name: IconName; size?: number; color?: string; fill?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
-      <Path d={PATHS[name]} fill="none" stroke={color} strokeWidth={name === 'more' ? 2.6 : 1.5} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d={PATHS[name]} fill={fill} stroke={color} strokeWidth={name === 'more' ? 2.6 : 1.5} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   )
 }

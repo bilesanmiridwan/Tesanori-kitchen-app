@@ -33,6 +33,8 @@ export function formatWidth(mm: number, market: Market): string {
  * Reads what a person typed. NG: millimetres, or metres when the text says "m" or the number is under 20.
  * US: 12' 6-1/2", 12' 6 1/2", 12ft 6in, 150" or a bare number of inches. Returns null when it cannot be read.
  */
+/** For thin things: a plain number is always millimetres, never metres. */
+export const parseThin = (input: string, market: Market) => parseLength(market === 'NG' && /^\s*\d+([.,]\d+)?\s*$/.test(input) ? `${input.trim().replace(',', '.')} mm` : input, market)
 export function parseLength(input: string, market: Market): number | null {
   const text = input.trim().toLowerCase().replace(/[′’]/g, "'").replace(/[″”]/g, '"').replace(/,/g, '')
   if (!text) return null

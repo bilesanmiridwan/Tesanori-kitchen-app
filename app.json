@@ -21,6 +21,7 @@
       ["expo-router", { "asyncRoutes": { "web": false } }],
       "expo-font",
       "expo-mail-composer",
+      ["expo-image-picker", { "photosPermission": "TESANORI Kitchen adds the pictures you choose to your moodboard. They stay on your phone.", "cameraPermission": "TESANORI Kitchen uses the camera and LiDAR scanner to measure your kitchen and to show your new design in the room. Scans stay on your phone until you send a quote request.", "microphonePermission": false }],
       ["expo-splash-screen", { "backgroundColor": "#1c2a1d", "image": "./assets/splash.png", "imageWidth": 180 }]
     ],
     "experiments": { "typedRoutes": true },

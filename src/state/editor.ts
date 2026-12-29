@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ItemKind } from '../core/catalog'
 import { find, start, upset, whyNot, type Plan } from '../core/edit'
 import type { Design } from '../core/layout'
+import type { Finish } from '../core/materials'
 import type { OpeningKind, Point } from '../core/room'
 import { useStore } from './store'
 
@@ -14,25 +15,31 @@ export interface Draft {
   line?: [Point, Point]
 }
 
+/** Everything one step of undo brings back. */
+type Step = Plan & Pick<Design, 'finish' | 'sure'>
+/** A change to the room or cabinets, with new finishes when they change too. */
+export type Change = Plan & { finish?: Finish; sure?: Design['sure'] }
+
 /** Selection, previews, saving and undo for one design. Every view works through this. */
 export function useEditor(design: Design, options: { ownRoom?: boolean } = {}) {
   const { update } = useStore()
-  const { room, items, market } = design
+  const { room, items, market, finish, sure } = design
   const saved = useMemo<Plan>(() => ({ room, items }), [room, items])
-  const [log, setLog] = useState<{ past: Plan[]; future: Plan[] }>({ past: [], future: [] })
+  const [log, setLog] = useState<{ past: Step[]; future: Step[] }>({ past: [], future: [] })
   const [selected, setSelected] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [message, setMessage] = useState<string>()
   const merging = useRef({ key: '', at: 0 })
 
-  const apply = (next: Plan) => update(design.id, next.room === room ? { items: next.items } : { room: next.room, items: next.items })
+  const now: Step = { room, items, finish, sure }
+  const apply = (next: Change) => update(design.id, { items: next.items, ...(next.room === room ? null : { room: next.room }), ...(next.finish ? { finish: next.finish } : null), ...('sure' in next ? { sure: next.sure } : null) })
   /** Saves a change as one step to undo. Steps with the same `merge` key in quick succession count as one. */
-  const commit = (next: Plan, merge?: string) => {
-    if (next.room === room && next.items === items) return
-    const now = Date.now()
-    const same = merge !== undefined && merging.current.key === merge && now - merging.current.at < 900
-    merging.current = { key: merge ?? '', at: now }
-    if (!same) setLog({ past: [...log.past.slice(-49), saved], future: [] })
+  const commit = (next: Change, merge?: string) => {
+    if (next.room === room && next.items === items && (next.finish ?? finish) === finish && (!('sure' in next) || next.sure === sure)) return
+    const time = Date.now()
+    const same = merge !== undefined && merging.current.key === merge && time - merging.current.at < 900
+    merging.current = { key: merge ?? '', at: time }
+    if (!same) setLog({ past: [...log.past.slice(-49), now], future: [] })
     // A ready-made room becomes the customer's own once they change it on the room page. The sample scan stays a sample.
     if (options.ownRoom && next.room !== room && next.room.source === 'sample' && !next.room.existing.length) next = { ...next, room: { ...next.room, source: 'measured' } }
     setMessage(upset(saved, next, market) ?? undefined)
@@ -43,7 +50,7 @@ export function useEditor(design: Design, options: { ownRoom?: boolean } = {}) {
     const to = list[list.length - 1]
     if (!to) return
     merging.current = { key: '', at: 0 }
-    setLog(from === 'past' ? { past: list.slice(0, -1), future: [...log.future, saved] } : { past: [...log.past, saved], future: list.slice(0, -1) })
+    setLog(from === 'past' ? { past: list.slice(0, -1), future: [...log.future, now] } : { past: [...log.past, now], future: list.slice(0, -1) })
     setDraft(null)
     setMessage(undefined)
     if (!find(to, selected)) setSelected(null)

@@ -24,7 +24,7 @@ export default function Kitchens() {
   const [name, setName] = useState('')
   const [note, setNote] = useState<string>()
 
-  const start = () => router.push('/start')
+  const start = () => router.navigate('/create')
   const share = async (design: Design) => {
     try {
       const done = await shareDesign(design)
