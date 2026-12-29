@@ -1,6 +1,6 @@
 import { catalogue } from './catalog'
 import { checks, worktopLength, type Design } from './layout'
-import { decorLabel, finishName, materials } from './materials'
+import { decorLabel, finishName, materials, WORKTOP_LENGTH } from './materials'
 import { decisions } from './progress'
 import { areas, wallName, walls } from './room'
 import { formatArea, formatLength, formatWidth, MARKETS } from './units'
@@ -74,7 +74,7 @@ export function specText(design: Design): string {
     '',
     'CABINETS',
     ...(design.items.length ? schedule(design).map((r) => `${r.count} x ${r.name}, ${formatWidth(r.width, market)}`) : ['None placed']),
-    `Worktop run: ${len(worktopLength(market, design.items))}`,
+    `Worktop run: ${len(worktopLength(market, design.items))} (Egger worktops come in ${len(WORKTOP_LENGTH)} lengths)`,
     '',
     'POSITIONS (from the first corner of each wall)',
     ...design.items.map((i) => i.wall === null
@@ -84,7 +84,7 @@ export function specText(design: Design): string {
     `FINISHES: ${finishName(finish)} (Egger)`,
     `Lower cabinets: ${decorLabel(finish.lower)}`,
     `Wall and tall: ${decorLabel(finish.upper)}`,
-    `Worktop look: ${decorLabel(finish.worktop)} (worktop type to be confirmed)`,
+    `Worktop: ${decorLabel(finish.worktop)} (Egger 38 mm, stock to be confirmed)`,
     `Splashback: ${decorLabel(finish.splashback)}`,
     `Opening: ${finish.opening === 'push' ? 'push to open, no handles (Blum TIP-ON)' : 'handles, to be chosen'}`,
     open.length ? `Still open: ${open.join(', ')}` : 'All choices confirmed by the customer',

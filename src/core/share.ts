@@ -1,6 +1,6 @@
 import { catalogue, type ItemKind } from './catalog'
 import type { Design, Item } from './layout'
-import { DRAWERS, HINGES, liftsFor, PRESETS, SLOTS, slotDecors, type Finish, type Slot } from './materials'
+import { DECORS, DRAWERS, HINGES, liftsFor, PRESETS, SLOTS, type Finish, type Slot } from './materials'
 import { isValidOutline, nextId, type Opening, type OpeningKind, type Room } from './room'
 import type { Market } from './units'
 
@@ -79,7 +79,7 @@ function read(value: unknown): Shared {
   }
 
   const f = list(finishIn, 9)
-  const boards = Object.fromEntries(SLOT_KEYS.map((s, i) => [s, one(f[i], slotDecors(s).map((d) => d.code))])) as Record<Slot, string>
+  const boards = Object.fromEntries(SLOT_KEYS.map((s, i) => [s, one(f[i], DECORS.map((d) => d.code))])) as Record<Slot, string>
   const finish: Finish = {
     ...boards,
     preset: one(f[4], [null, ...PRESETS.map((p) => p.key)]),
