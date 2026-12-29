@@ -1,4 +1,4 @@
-import { catalogue, type ItemKind } from './catalog'
+import { catalogue, specOf, type ItemKind } from './catalog'
 import { EGGER, PAIRINGS } from './egger'
 import type { Design } from './layout'
 import type { Market } from './units'
@@ -211,8 +211,9 @@ export function materials(design: Design): Materials {
   const area = { lower: 0, island: 0, upper: 0, tall: 0, splashback: 0, carcass: 0 }
   let [hinges, drawers, lifts] = [0, 0, 0]
   const lift = liftsFor(market).some((l) => l.key === finish.lift) ? finish.lift : 'doors'
-  for (const { kind, width } of items) {
-    const { depth, height, group, worktop } = spec[kind]
+  for (const item of items) {
+    const { kind, width } = item
+    const { depth, height, group, worktop } = specOf(market, item)
     const front = group === 'Wall' ? height : height - plinth - (worktop ? 30 : 0)
     if (worktop && group === 'Base') area.splashback += width * (spec.wall.z - spec.base.height)
     if (kind === 'hob' || kind === 'fridge' || kind === 'hood') continue

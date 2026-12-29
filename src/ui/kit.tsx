@@ -82,11 +82,11 @@ export function Field({ label, error, style, ...input }: TextInputProps & { labe
 export function LengthField({ label, value, market, onChange, onDone, style, allowZero, autoFocus }: { label: string; value: number; market: Market; allowZero?: boolean; autoFocus?: boolean; onDone?: () => void; onChange: (mm: number) => string | null; style?: StyleProp<ViewStyle> }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState<string>()
-  const finish = () => {
+  const finish = (leaving = false) => {
     if (draft === null || draft === formatLength(value, market)) {
       setDraft(null)
       setError(undefined)
-      return onDone?.()
+      return leaving ? undefined : onDone?.()
     }
     const mm = allowZero && /^0+(\.0+)?\s*(mm|cm|m|″|"|in)?$/.test(draft.trim()) ? 0 : parseLength(draft, market)
     if (mm === null) return setError(market === 'NG' ? 'Type a length such as 3600.' : 'Type a length such as 12′ 6″.')
@@ -104,10 +104,10 @@ export function LengthField({ label, value, market, onChange, onDone, style, all
       value={draft ?? formatLength(value, market)}
       onChangeText={setDraft}
       onFocus={() => setDraft((d) => d ?? formatLength(value, market))}
-      onBlur={finish}
+      onBlur={() => finish(true)}
       autoFocus={autoFocus}
       onKeyPress={(e) => { if (e.nativeEvent.key === 'Escape') onDone?.() }}
-      onSubmitEditing={finish}
+      onSubmitEditing={() => finish()}
       returnKeyType="done"
       keyboardType={market === 'NG' ? 'numbers-and-punctuation' : 'default'}
       selectTextOnFocus

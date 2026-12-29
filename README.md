@@ -18,7 +18,7 @@ Scan or measure a kitchen, design a new one, and ask TESANORI Studios for a quot
 
 - `src/core`: rooms, scan conversion, cabinets, fit checks, layout suggestions, drawings and the quote text. Plain TypeScript in millimetres, no React. Tests are in `core.test.ts`.
 - `src/app`: the screens (Expo Router). Home, New kitchen, Measure, Room, Design, Materials board, Quote, and Open for shared links.
-- `src/core/room.ts`, `layout.ts`: the one saved model of the room and cabinets, in millimetres. `view.ts` maps the plan, the 3D picture and a wall drawing to it, and `edit.ts` has every move, preview, distance and drawn wall, so all views edit the same thing.
+- `src/core/room.ts`, `layout.ts`: the one saved model of the room and cabinets, in millimetres. `view.ts` maps the plan, the 3D picture and a wall drawing to it, and `edit.ts` has every move, preview, distance and drawn wall, so all views edit the same thing. `align.ts` says what a thing lines up with while it moves.
 - `src/ui/Viewport.tsx`: the drawing people work on. Drag, arrow keys (Shift for bigger steps), typed distances, placement previews, wheel and pinch zoom, middle-drag to turn. `src/state/editor.ts` holds the selection, preview, saving and undo.
 - `src/ui`: the TESANORI look and the app frame. `kit.tsx` has the colours, type and controls, `Brand.tsx` the seal and title, `Icon.tsx` the icons, and `Screen.tsx` the frames: main tabs, drawing with a draggable sheet, forms and pop-ups.
 - `src/core/materials.ts`: the Egger finishes and Blum fittings customers can choose, the palettes, and the materials estimate. `SHORT_LIST` holds the boards the supplier showed on its website on 27 December 2026; every other option comes from `src/core/egger.ts`. Nothing here says what is in stock.

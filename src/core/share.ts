@@ -1,4 +1,4 @@
-import { catalogue, type ItemKind } from './catalog'
+import { ADJUST, catalogue, type ItemKind } from './catalog'
 import type { Design, Item } from './layout'
 import { DRAWERS, FAMILIES, fullId, HINGES, isDecor, liftsFor, PRESETS, SLOT_KEYS, upgradeFinish, type FamilyKey, type Slot } from './materials'
 import { addPartition, HANDLES, isValidOutline, MAX_THICKNESS, MIN_THICKNESS, nextId, partitionProblem, wallsInside, type HandleKey, type Opening, type OpeningKind, type Room } from './room'
@@ -16,7 +16,10 @@ export function toCode({ name, market, room, items, finish }: Shared): string {
     3, name.slice(0, 60), market,
     [room.corners.flatMap((c) => [round(c.x), round(c.y)]), room.openSides, round(room.height), room.openings.map((o) => [o.kind, o.wall, round(o.offset), round(o.width), round(o.sill), round(o.height), ...(o.kind === 'door' ? [o.hinge ?? 'left', o.swing ?? 'in', o.handle ?? 'lever'] : [])]), room.source,
       wallsInside(room).map((p) => [round(p.a.x), round(p.a.y), round(p.b.x), round(p.b.y), round(p.thickness)]), Object.entries(room.thickness ?? {}).map(([i, mm]) => [Number(i), round(mm)])],
-    items.map((i) => (i.wall === null ? [i.kind, i.width, null, round(i.x), round(i.y), i.turned ? 1 : 0] : [i.kind, i.width, i.wall, round(i.offset)])),
+    items.map((i) => {
+      const sizes = i.depth || i.height ? [round(i.depth ?? 0), round(i.height ?? 0)] : []
+      return i.wall === null ? [i.kind, i.width, null, round(i.x), round(i.y), i.turned ? 1 : 0, ...sizes] : [i.kind, i.width, i.wall, round(i.offset), ...(sizes.length ? [0, 0, ...sizes] : [])]
+    }),
     [SLOT_KEYS.map((s) => [finish[s], finish.made[s]]), finish.preset, finish.opening, finish.drawers, finish.hinges, finish.lift],
   ]
   const bytes = encodeURIComponent(JSON.stringify(data)).replace(/%([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
@@ -79,9 +82,11 @@ function read(value: unknown): Shared {
   const spec = catalogue(market)
   const items: Item[] = []
   for (const entry of list(itemsIn, 80)) {
-    const [k, w, on, a, b, turned] = list(entry, 6)
+    const [k, w, on, a, b, turned, deep = 0, tall = 0] = list(entry, 8)
     const kind = one(k, Object.keys(spec) as ItemKind[])
-    const base = { id: nextId(kind, items.map((i) => i.id)), kind, width: one(w, spec[kind].widths) }
+    const own = (v: unknown, range?: [number, number]) => (v === 0 ? undefined : range ? whole(v, ...range) : whole(v, 1, 0))
+    const [depth, tallness] = [own(deep, ADJUST[kind]?.depth), own(tall, ADJUST[kind]?.height)]
+    const base = { id: nextId(kind, items.map((i) => i.id)), kind, width: one(w, spec[kind].widths), ...(depth ? { depth } : null), ...(tallness ? { height: tallness } : null) }
     if ((kind === 'island') !== (on === null)) throw new Bad()
     items.push(on === null
       ? { ...base, wall: null, offset: 0, x: whole(a, 0, 40000), y: whole(b, 0, 40000), turned: turned === 1 }

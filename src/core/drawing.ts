@@ -1,6 +1,7 @@
-import { catalogue, type ItemKind } from './catalog'
+import { catalogue, specOf, type ItemKind } from './catalog'
 import { footprint, problem, type Item } from './layout'
 import { decor, SLOT_KEYS, slotOf, type Finish, type Slot } from './materials'
+import type { Align } from './align'
 import { sideId, type Dim } from './edit'
 import { bounds, doorLeaf, HANDLES, hostOf, insideOutline, joinedTo, openingsOn, shapeRoom, slab, wallName, walls, wallsInside, type HandleKey, type Opening, type Point, type Room, type Wall } from './room'
 import { formatLength, formatWidth, type Market } from './units'
@@ -190,6 +191,29 @@ export function guides(list: Dim[], lens: Lens, px: number): Shape[] {
       { t: 'poly', pts: ring(a, px * 4.5), fill: mark, stroke: '#1c2a1d', sw: px },
     ]
   })
+}
+const LINE = '#ffe08a'
+/** Dashed lines showing what the thing being placed lines up with. */
+export function alignLines(list: Align[], lens: Lens, px: number): Shape[] {
+  return list.flatMap(({ a, b, z }): Shape[] => {
+    const pts = [lens.project(a, z), lens.project(b, z)]
+    if (Math.hypot(pts[1]!.x - pts[0]!.x, pts[1]!.y - pts[0]!.y) < px * 4) return []
+    return [{ t: 'poly', pts, open: true, stroke: '#1c2a1d', sw: px * 5, opacity: 0.7 }, { t: 'poly', pts, open: true, stroke: LINE, sw: px * 2.2, dash: `${px * 7} ${px * 5}` }]
+  })
+}
+/** The wall that a new wall will join, picked out along its foot. */
+export function wallMark(w: Wall, lens: Lens, px: number): Shape[] {
+  const pts = slab(w).map((p) => lens.project(p, 0))
+  return [{ t: 'poly', pts, stroke: '#1c2a1d', sw: px * 5, opacity: 0.7 }, { t: 'poly', pts, fill: LINE, opacity: 0.45 }, { t: 'poly', pts, stroke: LINE, sw: px * 2.5 }]
+}
+/** An arrowhead at the end of a wall being drawn, showing which way it runs. */
+export function arrow(from: Point, to: Point, lens: Lens, px: number): Shape[] {
+  const [a, b] = [lens.project(from, 0), lens.project(to, 0)]
+  const long = Math.hypot(b.x - a.x, b.y - a.y)
+  if (long < px * 20) return []
+  const d = { x: (b.x - a.x) / long, y: (b.y - a.y) / long }
+  const at = (back: number, side: number) => ({ x: b.x - d.x * back * px - d.y * side * px, y: b.y - d.y * back * px + d.x * side * px })
+  return [{ t: 'poly', pts: [at(-3, 0), at(14, 9), at(14, -9)], fill: LINE, stroke: '#1c2a1d', sw: px * 1.5 }]
 }
 /** A ring where a wall being drawn will join another. */
 export const joinMark = (p: Point, lens: Lens, px: number): Shape => ({ t: 'poly', pts: ring(lens.project(p, 0), px * 10), stroke: SHEETS.green.mark, sw: px * 3 })
@@ -532,7 +556,7 @@ export function wallDrawing(scene: Scene, index: number, options: { sheet?: keyo
     }
   }
   for (const item of [...here].sort((a, b) => spec[a.kind].z - spec[b.kind].z)) {
-    const { z, height, worktop } = spec[item.kind]
+    const { z, height, worktop } = specOf(market, item)
     const chosen = item.id === scene.selected
     const [s0, s1, top] = [item.offset, item.offset + item.width, z + height]
     const slab = worktop ? 40 : 0
@@ -573,7 +597,7 @@ export function wallDrawing(scene: Scene, index: number, options: { sheet?: keyo
   for (const i of runs(true)) across(i.offset, i.offset + i.width, -room.height - unit * 5, formatWidth(i.width, market).replace(' mm', ''))
   for (const i of runs(false)) across(i.offset, i.offset + i.width, unit * 2.5, formatWidth(i.width, market).replace(' mm', ''))
   across(0, w.length, unit * 8, `${wallName(index, room)}  ${formatLength(w.length, market)}`, true)
-  const levels = [0, ...(runs(false).some((i) => spec[i.kind].worktop) ? [spec.base.height] : []), ...(runs(true).length ? [spec.wall.z, spec.wall.z + spec.wall.height] : []), room.height]
+  const levels = [0, ...(runs(false).some((i) => spec[i.kind].worktop) ? [spec.base.height] : []), ...(runs(true).length ? [spec.wall.z, spec.wall.z + Math.max(...runs(true).map((i) => specOf(market, i).height + specOf(market, i).z)) - spec.wall.z] : []), room.height]
   const x = w.length + unit * 2.5
   levels.forEach((h, i) => {
     shapes.push({ ...rule, pts: [{ x: x - unit, y: -h }, { x: x + unit, y: -h }] })

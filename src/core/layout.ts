@@ -1,5 +1,5 @@
-import { catalogue, type ItemKind, type Spec } from './catalog'
-import { distanceToSegment, insideOutline, keepPlace, nextId, openingsOn, outline, overlaps, slab, wallName, walls, wallsInside, type Point, type Room, type Wall } from './room'
+import { catalogue, specOf, type ItemKind, type Spec } from './catalog'
+import { distanceToSegment, hostOf, insideOutline, keepPlace, nextId, OPENING_NAMES, openingsOn, outline, overlaps, slab, wallName, walls, wallsInside, type Point, type Room, type Wall } from './room'
 import type { Finish } from './materials'
 import { formatLength, type Market } from './units'
 
@@ -7,6 +7,9 @@ export interface Item {
   id: string
   kind: ItemKind
   width: number
+  /** Its own depth and height, when they differ from the catalogue. */
+  depth?: number
+  height?: number
   /** Host wall, or null for an island. */
   wall: number | null
   /** Along the host wall from its first corner. */
@@ -57,7 +60,7 @@ export function footprint(room: Room, market: Market, item: Item): Footprint {
 }
 
 function buildFootprint(room: Room, market: Market, item: Item): Footprint {
-  const spec = catalogue(market)[item.kind]
+  const spec = specOf(market, item)
   let origin: Point
   let u: Point
   let v: Point
@@ -224,9 +227,78 @@ function shapeGap(a: Point[], b: Point[]) {
   return best
 }
 
+/** How close, in room millimetres, something must come to line up. */
+const LINE_UP = 40
+
+/** A place along a wall worth lining up with. */
+export interface Mark {
+  s: number
+  middle: boolean
+  name: string
+  item?: Item
+  opening?: boolean
+}
+/** Edges and middles along one wall face: its ends, cabinets on it, and its doors and windows. */
+export function marks(room: Room, market: Market, items: Item[], index: number, except: string): Mark[] {
+  const w = walls(room)[index]!
+  const name = wallName(hostOf(room, index), room)
+  const three = (from: number, to: number, more: Omit<Mark, 's' | 'middle'>): Mark[] => [{ s: from, middle: false, ...more }, { s: to, middle: false, ...more }, { s: (from + to) / 2, middle: true, ...more }]
+  return [
+    ...items.filter((i) => i.wall === index && i.id !== except).flatMap((i) => three(i.offset, i.offset + i.width, { name: specOf(market, i).name.toLowerCase(), item: i })),
+    ...openingsOn(room, index).filter((o) => o.id !== except).flatMap((o) => three(o.offset, o.offset + o.width, { name: OPENING_NAMES[o.kind].toLowerCase(), opening: true })),
+    { s: 0, middle: false, name: `left end of ${name}` }, { s: w.length, middle: false, name: `right end of ${name}` }, { s: w.length / 2, middle: true, name: `middle of ${name}` },
+  ]
+}
+/** The nearest offset that lines an edge up with an edge or a middle with a middle, or null when none is close. */
+export function lineUpAlong(list: Mark[], width: number, offset: number, ok: (offset: number) => boolean): number | null {
+  const spots = list.flatMap((m) => (m.middle ? [m.s - width / 2] : [m.s, m.s - width])).map(Math.round)
+  return spots.filter((s) => Math.abs(s - offset) <= LINE_UP).sort((a, b) => Math.abs(a - offset) - Math.abs(b - offset)).find(ok) ?? null
+}
+
+export interface LineUp {
+  axis: 'x' | 'y'
+  at: number
+  name: string
+  middle: boolean
+  /** How far to move to line up exactly. */
+  by: number
+  from: number
+  to: number
+}
+/** What a freestanding unit lines up with on plan, at most one per direction. */
+export function lineUps(room: Room, market: Market, items: Item[], item: Item, within = 1.5): LineUp[] {
+  const box = (i: Item) => bounds2(footprint(room, market, i).corners)
+  const mine = box(item)
+  const others = items.filter((i) => i.id !== item.id).map((i) => footprint(room, market, i)).filter((f) => f.spec.z === 0 && Math.min(Math.abs(f.u.x), Math.abs(f.u.y)) < 0.001)
+  return (['x', 'y'] as const).flatMap((axis) => {
+    const across = axis === 'x' ? 'y' : 'x'
+    const mid = (b: ReturnType<typeof bounds2>) => (b[axis][0] + b[axis][1]) / 2
+    const found = others.flatMap((f): LineUp[] => {
+      const b = bounds2(f.corners)
+      const base = { axis, name: f.spec.name.toLowerCase(), from: Math.min(mine[across][0], b[across][0]), to: Math.max(mine[across][1], b[across][1]) }
+      return [
+        ...mine[axis].flatMap((m) => b[axis].map((at) => ({ ...base, at, middle: false, by: at - m }))),
+        { ...base, at: mid(b), middle: true, by: mid(b) - mid(mine) },
+      ]
+    }).filter((l) => Math.abs(l.by) <= within)
+    return found.sort((a, b) => Math.abs(a.by) - Math.abs(b.by) || (a.to - a.from) - (b.to - b.from)).slice(0, 1)
+  })
+}
+const bounds2 = (pts: Point[]) => ({
+  x: [Math.min(...pts.map((p) => p.x)), Math.max(...pts.map((p) => p.x))] as [number, number],
+  y: [Math.min(...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.y))] as [number, number],
+})
+
 /** Moves an item to a finger position: nearest wall for cabinets, free for islands; snaps to neighbours. */
 export function dragItem(room: Room, market: Market, items: Item[], item: Item, to: Point): Item {
-  if (item.wall === null) return { ...item, x: Math.round(to.x / STEP) * STEP, y: Math.round(to.y / STEP) * STEP }
+  if (item.wall === null) {
+    const free = { ...item, x: Math.round(to.x), y: Math.round(to.y) }
+    const lines = lineUps(room, market, items, free, LINE_UP)
+    const by = (axis: 'x' | 'y') => lines.find((l) => l.axis === axis)?.by
+    const grid = (v: number) => Math.round(v / STEP) * STEP
+    const [x, y] = [by('x'), by('y')]
+    return { ...item, x: x === undefined ? grid(to.x) : Math.round(free.x + x), y: y === undefined ? grid(to.y) : Math.round(free.y + y) }
+  }
   const off = (w: Wall) => {
     const along = (to.x - w.a.x) * w.d.x + (to.y - w.a.y) * w.d.y
     const away = (to.x - w.a.x) * w.n.x + (to.y - w.a.y) * w.n.y
@@ -237,10 +309,13 @@ export function dragItem(room: Room, market: Market, items: Item[], item: Item, 
   const raw = (to.x - host.a.x) * host.d.x + (to.y - host.a.y) * host.d.y - item.width / 2
   const clamped = Math.max(0, Math.min(Math.floor(host.length - item.width), raw))
   const others = items.filter((i) => i.id !== item.id)
+  const clear = (o: number) => o >= 0 && o + item.width <= host.length + 1 && !problem(room, market, { ...item, wall: host.index, offset: o }, others)
+  const lined = lineUpAlong(marks(room, market, others, host.index, item.id), item.width, clamped, clear)
+  if (lined !== null) return { ...item, wall: host.index, offset: lined }
   const near = offsets(room, market, host, item.width, others)
     .filter((o) => Math.abs(o - clamped) <= 60)
     .sort((a, b) => Math.abs(a - clamped) - Math.abs(b - clamped))
-    .find((o) => !problem(room, market, { ...item, wall: host.index, offset: o }, others))
+    .find(clear)
   return { ...item, wall: host.index, offset: near ?? Math.round(clamped / STEP) * STEP }
 }
 
@@ -337,7 +412,7 @@ export function duplicateItem(room: Room, market: Market, items: Item[], item: I
   if (item.wall === null) return addItem(room, market, items, item.kind)
   const near = (i: Item) => Math.abs(i.offset - item.offset)
   for (const wall of walls(room).filter((w) => !w.open).sort((a, b) => Number(b.index === item.wall) - Number(a.index === item.wall))) {
-    const spot = offsets(room, market, wall, item.width, items).map((o) => make(item.kind, item.width, wall.index, o, items)).filter((i) => fits(room, market, i, items)).sort((a, b) => near(a) - near(b))[0]
+    const spot = offsets(room, market, wall, item.width, items).map((o) => ({ ...item, ...make(item.kind, item.width, wall.index, o, items) })).filter((i) => fits(room, market, i, items)).sort((a, b) => near(a) - near(b))[0]
     if (spot) return spot
   }
   return null

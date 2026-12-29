@@ -26,10 +26,13 @@ export function contactErrors(c: Contact): Partial<Record<keyof Contact, string>
 /** One line per distinct cabinet and width. */
 export function schedule(design: Design) {
   const spec = catalogue(design.market)
-  const rows = new Map<string, { name: string; width: number; count: number }>()
+  const rows = new Map<string, { name: string; width: number; size?: string; count: number }>()
   for (const i of design.items) {
-    const key = `${i.kind}-${i.width}`
-    const row = rows.get(key) ?? { name: spec[i.kind].name, width: i.width, count: 0 }
+    const mm = (v: number) => formatLength(v, design.market)
+    // Only sizes changed from the catalogue are spelled out.
+    const size = [i.depth ? `${mm(i.depth)} deep` : '', i.height ? `${mm(i.height)} high` : ''].filter(Boolean).join(', ') || undefined
+    const key = `${i.kind}-${i.width}-${size}`
+    const row = rows.get(key) ?? { name: spec[i.kind].name, width: i.width, ...(size ? { size } : null), count: 0 }
     row.count++
     rows.set(key, row)
   }
@@ -75,7 +78,7 @@ export function specText(design: Design): string {
     }),
     '',
     'CABINETS',
-    ...(design.items.length ? schedule(design).map((r) => `${r.count} x ${r.name}, ${formatWidth(r.width, market)}`) : ['None placed']),
+    ...(design.items.length ? schedule(design).map((r) => `${r.count} x ${r.name}, ${formatWidth(r.width, market)}${r.size ? `, ${r.size}` : ''}`) : ['None placed']),
     `Worktop run: ${len(worktopLength(market, design.items))} (Egger worktops come in ${len(WORKTOP_LENGTH)} lengths)`,
     '',
     'POSITIONS (from the first corner of each wall)',

@@ -77,7 +77,7 @@ function Quote({ design }: { design: Design }) {
       {mustFix ? <Notice>{mustFix === 1 ? 'One item does' : `${mustFix} items do`} not fit the room. You can send it as it is and we will adjust the layout.</Notice> : null}
       <Group title="Your design">
         {items.length ? <Row name="Cabinets and appliances" value={String(items.length)} end={shown === 'items' ? 'down' : 'next'} onPress={() => setShown(shown === 'items' ? null : 'items')} /> : <Row name="No cabinets yet" note="You can still send the room and ask us to design it." />}
-        {shown === 'items' ? list.map((r) => <Row key={r.name + r.width} name={r.name} note={formatWidth(r.width, market)} value={String(r.count)} />) : null}
+        {shown === 'items' ? list.map((r) => <Row key={r.name + r.width + (r.size ?? '')} name={r.name} note={[formatWidth(r.width, market), r.size].filter(Boolean).join(', ')} value={String(r.count)} />) : null}
         {items.length ? <Row name="Materials" value={finishName(design.finish)} end={shown === 'materials' ? 'down' : 'next'} onPress={() => setShown(shown === 'materials' ? null : 'materials')} /> : null}
         {shown === 'materials' ? needs.boards.map((b) => <Row key={b.use} name={b.use} note={`Egger ${decorLabel(b.id)}`} value={`${b.area.toFixed(1)} m²`} />) : null}
         {shown === 'materials' ? needs.fittings.map((f) => <Row key={f.name} name={f.name} value={`${f.count}${f.unit}`} />) : null}

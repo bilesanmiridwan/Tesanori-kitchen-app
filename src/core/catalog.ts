@@ -44,3 +44,16 @@ const CATALOGUES = { NG: buildCatalogue('NG'), US: buildCatalogue('US') }
 
 /** Planning sizes in common use in each market. Final sizes come from the chosen maker. */
 export const catalogue = (market: Market) => CATALOGUES[market]
+
+/** Sizes a person may change, in millimetres. Appliances and worktop heights are fixed, so runs stay level. */
+export const ADJUST: Partial<Record<ItemKind, { depth?: [number, number]; height?: [number, number] }>> = {
+  base: { depth: [300, 900] }, drawers: { depth: [300, 900] }, sink: { depth: [550, 900] },
+  wall: { depth: [200, 600], height: [300, 1200] },
+  larder: { depth: [300, 900], height: [1200, 2700] }, fridge: { depth: [500, 900], height: [1200, 2200] },
+  island: { depth: [600, 1500] },
+}
+/** The catalogue entry with one item's own depth and height. */
+export function specOf(market: Market, item: { kind: ItemKind; depth?: number; height?: number }): Spec {
+  const spec = catalogue(market)[item.kind]
+  return item.depth || item.height ? { ...spec, depth: item.depth ?? spec.depth, height: item.height ?? spec.height } : spec
+}

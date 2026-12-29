@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Platform, Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { catalogue } from '../core/catalog'
-import { dims, drag, drawWall, find, flip, grab, grabMiddle, nudge, nudgeStep, pickOnPlan, setDim, whyNot, type Dim, type Grab, type Plan } from '../core/edit'
-import { guides, hit, joinMark, planDrawing, spaceDrawing, wallDrawing, type Scene } from '../core/drawing'
+import { alignments } from '../core/align'
+import { dims, direction, drag, drawWall, find, flip, grab, grabMiddle, nudge, nudgeStep, pickOnPlan, setDim, whyNot, type Choices, type Dim, type Grab, type Plan } from '../core/edit'
+import { alignLines, arrow, guides, hit, joinMark, planDrawing, spaceDrawing, wallDrawing, wallMark, type Scene } from '../core/drawing'
 import { carryItems } from '../core/layout'
 import type { Finish, Slot } from '../core/materials'
 import { backOf, joinedTo, moveWall, OPENING_NAMES, openingsOn, wallName, walls, type Point, type Room } from '../core/room'
@@ -10,7 +11,7 @@ import { formatLength, type Market } from '../core/units'
 import { frame, orbit, pan, planLens, seenFace, spaceLens, START, wallLens, wheelZoom, zoomAt, type Box, type Camera } from '../core/view'
 import type { Editor } from '../state/editor'
 import { DrawingView } from './DrawingView'
-import { Body, Button, C, F, IconButton, LengthField } from './kit'
+import { Body, Button, C, Chip, F, IconButton, LengthField } from './kit'
 
 export type Mode = 'plan' | 'space' | 'wall'
 export interface Tapped {
@@ -57,6 +58,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
   const [live, setLive] = useState<{ plan: Plan; id: string } | null>(null)
   const [pushed, setPushed] = useState<{ room: Room; box: Box } | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  const [measured, setMeasured] = useState<{ id: string; choices: Choices }>({ id: '', choices: {} })
   const surface = useRef<ComponentRef<typeof View>>(null)
   const press = useRef<{ page: Point; at: Point; moved: boolean; gesture: Gesture | null } | null>(null)
 
@@ -73,15 +75,19 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
     return pushed ? { ...next, box: pushed.box } : next
   }, [scene, mode, existing, face, view, pushed])
   const shot = useMemo(() => frame(picture.box, size, camera), [picture.box, size, camera])
-  const measures = useMemo(() => (active && !pushed ? dims(plan, market, active, lens) : []), [active, pushed, plan, market, lens])
+  const choices = measured.id === active ? measured.choices : undefined
+  const measures = useMemo(() => (active && !pushed ? dims(plan, market, active, lens, choices) : []), [active, pushed, plan, market, lens, choices])
+  // Shown while something is being placed or dragged, not all the time.
+  const moving = !!draft || !!live
+  const lined = useMemo(() => (moving && active && !wrong ? alignments(plan, market, active) : []), [moving, active, wrong, plan, market])
+  const linedText = lined.slice(0, 3).map((l) => l.text).join(' · ')
   const drawing = useMemo(() => {
     const px = 1 / shot.scale
-    const joins = draft?.what === 'wall' && draft.line ? draft.line.filter((p, i) => {
-      const it = find(plan, draft.id)
-      return it?.type === 'partition' && joinedTo(plan.room, it.partition, i ? 'b' : 'a') && p
-    }) : []
-    return { shapes: [...picture.shapes, ...guides(measures, lens, px), ...joins.map((p) => joinMark(p, lens, px))], box: shot.box }
-  }, [picture, measures, lens, shot, draft, plan])
+    const it = draft?.what === 'wall' ? find(plan, draft.id) : null
+    const p = it?.type === 'partition' ? it.partition : null
+    const ends = p ? (['a', 'b'] as const).flatMap((end) => { const wall = joinedTo(plan.room, p, end); return wall ? [{ wall, at: p[end] }] : [] }) : []
+    return { shapes: [...picture.shapes, ...ends.flatMap((e) => wallMark(e.wall, lens, px)), ...alignLines(lined, lens, px), ...guides(measures, lens, px), ...(p ? arrow(p.a, p.b, lens, px) : []), ...ends.map((e) => joinMark(e.at, lens, px))], box: shot.box }
+  }, [picture, measures, lined, lens, shot, draft, plan])
 
   const floorAt = (screen: Point) => lens.onFloor(shot.toPicture(screen))
   const under = (screen: Point) => {
@@ -265,6 +271,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
     return { x: thing.x + way.x * out, y: thing.y + way.y * out }
   }, size)
   const open = chips.find((c) => c.dim.key === editing && c.dim.editable)
+  const choose = (change: Choices[string]) => open && active && setMeasured({ id: active, choices: { ...choices, [open.dim.key]: { ...choices?.[open.dim.key], ...change } } })
   const it = find(plan, active)
   const door = it?.type === 'opening' && it.opening.kind === 'door' ? openingsOn(plan.room, seenFace(plan.room, lens, it.opening.wall).index).find((o) => o.id === it.opening.id) : undefined
   // A door between two parts of the room has no inside or outside, so its buttons do not claim one.
@@ -307,18 +314,29 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
 
       {chips.map(({ dim, x, y }) => (dim === open?.dim ? null : <DimChip key={dim.key} dim={dim} x={x} y={y} market={market} onPress={() => setEditing(dim.key)} />))}
       {open ? (
-        <View key={`${active} ${open.dim.key}`} style={{ position: 'absolute', width: 230, left: Math.max(6, Math.min(size.width - 236, open.x - 115)), top: Math.max(6, Math.min(size.height - 140, open.y - 40)), padding: 12, borderRadius: 18, backgroundColor: C.paper }}>
+        <View key={`${active} ${open.dim.key}`} style={{ position: 'absolute', width: PANEL, left: Math.max(6, Math.min(size.width - PANEL - 6, open.x - PANEL / 2)), top: Math.max(6, Math.min(size.height - (open.dim.options ? 290 : 140), open.y - 40)), zIndex: 2, padding: 12, borderRadius: 18, backgroundColor: C.paper }}>
           <LengthField
-            autoFocus allowZero label={open.dim.key === 'length' ? 'Wall length' : `Distance from: ${open.dim.ref}`} value={open.dim.size} market={market}
+            autoFocus allowZero label={open.dim.key === 'length' ? 'Wall length' : `${open.dim.centre ? 'Middle' : 'Distance'} from: ${open.dim.ref}`} value={open.dim.size} market={market}
             onDone={() => setEditing(null)}
             onChange={(mm) => {
-              const next = setDim(plan, market, active!, lens, open.dim.key, mm)
+              const next = setDim(plan, market, active!, lens, open.dim.key, mm, choices)
               if (typeof next === 'string') return next
               if (draft) preview(next)
               else editor.commit(next)
               return null
             }}
           />
+          {open.dim.options ? (
+            <View style={{ gap: 8, marginTop: 10 }}>
+              <View accessibilityRole="radiogroup" accessibilityLabel="Measure from" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {open.dim.options.map((o) => <Chip key={o.key} label={o.name.replace(/^(Left end|Right end|Middle) of .*/, '$1')} on={o.key === open.dim.chosen} onPress={() => choose({ ref: o.key })} />)}
+              </View>
+              <View accessibilityRole="radiogroup" accessibilityLabel="Measure to" style={{ flexDirection: 'row', gap: 6 }}>
+                <Chip label="To its edge" on={!open.dim.centre} onPress={() => choose({ centre: false })} />
+                <Chip label="To its middle" on={!!open.dim.centre} onPress={() => choose({ centre: true })} />
+              </View>
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -330,12 +348,14 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
             <Flip label={between ? 'Flip swing' : door.swing === 'out' ? 'Opens outwards' : 'Opens inwards'} hint="Makes it open the other way" onPress={() => turn('swing')} />
           </View>
         ) : null}
-        {draft ? <PlaceBar editor={editor} /> : dock}
+        {live && linedText ? <View testID="lined" style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: C.paper, pointerEvents: 'none' }}><Body size={13}>{linedText}</Body></View> : null}
+        {draft ? <PlaceBar editor={editor} lined={linedText} /> : dock}
       </View>
     </View>
   )
 }
 
+const PANEL = 270
 const CHIP = { width: 92, height: 42 }
 /** Puts each distance beside its line, moved apart where they would cover each other. */
 function placeChips(list: Dim[], spot: (d: Dim) => Point, size: { width: number; height: number }) {
@@ -356,7 +376,7 @@ function DimChip({ dim, x, y, market, onPress }: { dim: Dim; x: number; y: numbe
   const place = { position: 'absolute', left: x - CHIP.width / 2, top: y - CHIP.height / 2, ...CHIP, borderRadius: 12, alignItems: 'center', justifyContent: 'center' } as const
   const words = (
     <>
-      <Text numberOfLines={1} style={{ fontFamily: F.medium, fontSize: 10.5, lineHeight: 14, color: dim.editable ? C.soft : C.sage, maxWidth: CHIP.width - 8 }}>{dim.ref.replace(/ of Wall.*/, '')}</Text>
+      <Text numberOfLines={1} style={{ fontFamily: F.medium, fontSize: 10.5, lineHeight: 14, color: dim.editable ? C.soft : C.sage, maxWidth: CHIP.width - 8 }}>{dim.ref.replace(/ of Wall.*/, '')}{dim.centre ? ' to middle' : ''}</Text>
       <Text numberOfLines={1} style={{ fontFamily: F.bold, fontSize: 14, lineHeight: 18, color: dim.editable ? C.ink : C.paper }}>{formatLength(dim.size, market)}</Text>
     </>
   )
@@ -370,14 +390,16 @@ function Flip({ label, hint, onPress }: { label: string; hint: string; onPress: 
 }
 
 /** Says what is being placed and where, with the two ways out. */
-function PlaceBar({ editor: { draft, reason, market, confirm, cancel } }: { editor: Editor }) {
+function PlaceBar({ editor: { draft, reason, market, confirm, cancel }, lined }: { editor: Editor; lined: string }) {
   if (!draft) return null
   const { room } = draft.plan
   const it = find(draft.plan, draft.id)
+  let note = lined
   let text = 'Press and drag on the floor to draw a wall.'
   if (it?.type === 'partition') {
     const joins = [...new Set((['a', 'b'] as const).flatMap((end) => joinedTo(room, it.partition, end) ?? []).map((w) => wallName(w.index, room)))]
-    text = `${formatLength(it.wall.length, market)} wall${joins.length ? `, joins ${joins.join(' and ')}` : ', standing free'}`
+    text = `${formatLength(it.wall.length, market)} wall, ${direction(room, it.partition)}`
+    note = `${joins.length ? `Joins ${joins.join(' and ')}` : 'Standing free'}, ${formatLength(it.wall.thickness, market)} thick`
   } else if (draft.line) text = 'Keep dragging to make the wall longer.'
   if (it?.type === 'opening') text = `${OPENING_NAMES[it.opening.kind]} on ${wallName(it.opening.wall, room)}`
   if (it?.type === 'item') text = `${catalogue(market)[it.item.kind].name}${it.item.wall === null ? '' : ` on ${wallName(it.item.wall, room)}`}`
@@ -385,7 +407,7 @@ function PlaceBar({ editor: { draft, reason, market, confirm, cancel } }: { edit
     <View testID="place" style={{ width: '100%', maxWidth: 460, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, paddingLeft: 16, borderRadius: 26, backgroundColor: C.paper }}>
       <View accessibilityLiveRegion="polite" style={{ flex: 1 }}>
         <Text style={{ fontFamily: F.bold, fontSize: 14, lineHeight: 19, color: C.ink }}>{text}</Text>
-        {it && reason ? <Body size={12.5} tone="clay">{reason}</Body> : null}
+        {it && reason ? <Body size={12.5} tone="clay">{reason}</Body> : it && note ? <Body size={12.5} tone="soft">{note}</Body> : null}
       </View>
       <Button small kind="line" label="Cancel" onPress={cancel} />
       <Button small label="Place" disabled={reason !== null} onPress={confirm} />
