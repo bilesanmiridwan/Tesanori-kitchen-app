@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { Design, Item } from '../core/layout'
+import type { Design } from '../core/layout'
 import { choice, presetFinish, upgradeFinish } from '../core/materials'
 import type { Room } from '../core/room'
 import type { Market } from '../core/units'
@@ -83,29 +83,4 @@ export function useStore() {
   const store = use(Context)
   if (!store) throw new Error('StoreProvider is missing')
   return store
-}
-
-/** Undo and redo for the cabinets of one design. */
-export function useHistory(items: Item[], apply: (items: Item[]) => void) {
-  const [{ past, future }, setLog] = useState<{ past: Item[][]; future: Item[][] }>({ past: [], future: [] })
-  return {
-    commit: (next: Item[]) => {
-      setLog({ past: [...past.slice(-49), items], future: [] })
-      apply(next)
-    },
-    undo: () => {
-      const last = past[past.length - 1]
-      if (!last) return
-      setLog({ past: past.slice(0, -1), future: [...future, items] })
-      apply(last)
-    },
-    redo: () => {
-      const next = future[future.length - 1]
-      if (!next) return
-      setLog({ past: [...past, items], future: future.slice(0, -1) })
-      apply(next)
-    },
-    canUndo: past.length > 0,
-    canRedo: future.length > 0,
-  }
 }

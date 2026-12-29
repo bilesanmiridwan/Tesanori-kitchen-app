@@ -76,6 +76,9 @@ export const SLOTS: Record<Slot, string> = { lower: 'Base cabinets', island: 'Is
 export const SLOT_KEYS = Object.keys(SLOTS) as Slot[]
 /** The parts this kitchen has. An island or tall cabinets count only once there is one. */
 export const slotsIn = (items: { kind: ItemKind }[]) => SLOT_KEYS.filter((s) => (s === 'island' ? items.some((i) => i.kind === 'island') : s === 'tall' ? items.some((i) => i.kind === 'larder') : true))
+/** The part of the kitchen a cabinet's fronts belong to. Steel appliances have none. */
+export const slotOf = (kind: ItemKind, market: Market): Slot | null =>
+  kind === 'fridge' || kind === 'hood' || (kind === 'hob' && market === 'US') ? null : kind === 'wall' ? 'upper' : kind === 'larder' ? 'tall' : kind === 'island' ? 'island' : 'lower'
 const purpose = (slot: Slot): Family['for'] => (slot === 'worktop' || slot === 'splashback' ? slot : 'front')
 /** The products a decor comes as for this part, the usual one first. Empty when Egger does not make it for that. */
 export const familiesFor = (slot: Slot, id: string) => decor(id).families.filter((f) => FAMILIES[f].for === purpose(slot))

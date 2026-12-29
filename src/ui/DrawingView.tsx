@@ -1,6 +1,6 @@
 import { memo } from 'react'
-import Svg, { Polygon, Polyline, Text as SvgText } from 'react-native-svg'
-import type { Drawing } from '../core/drawing'
+import Svg, { Path, Polygon, Polyline, Text as SvgText } from 'react-native-svg'
+import { outlinePath, type Drawing } from '../core/drawing'
 import { F } from './kit'
 
 export const DrawingView = memo(function DrawingView({ drawing, label }: { drawing: Drawing; label: string }) {
@@ -14,8 +14,10 @@ export const DrawingView = memo(function DrawingView({ drawing, label }: { drawi
               {s.text}
             </SvgText>
           )
+        if (s.touch) return null
+        if (s.holes?.length) return <Path key={i} d={outlinePath(s)} fillRule="evenodd" fill={s.fill ?? 'none'} stroke={s.stroke} strokeWidth={s.stroke ? (s.sw ?? 5) : 0} strokeLinejoin="round" opacity={s.opacity} />
         const Part = s.open ? Polyline : Polygon
-        return <Part key={i} points={s.pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} fill={s.open ? 'none' : (s.fill ?? 'none')} stroke={s.stroke} strokeWidth={s.stroke ? (s.sw ?? 5) : 0} strokeDasharray={s.dash} strokeLinejoin="round" />
+        return <Part key={i} points={s.pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} fill={s.open ? 'none' : (s.fill ?? 'none')} stroke={s.stroke} strokeWidth={s.stroke ? (s.sw ?? 5) : 0} strokeDasharray={s.dash} opacity={s.opacity} strokeLinejoin="round" />
       })}
     </Svg>
   )

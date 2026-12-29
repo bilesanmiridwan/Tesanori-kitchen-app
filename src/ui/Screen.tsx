@@ -47,11 +47,13 @@ interface WorkspaceProps<T extends string> {
   onTool?: (tool: T) => void
   /** Changing this opens the sheet and starts it at the top. */
   panel: string
+  /** Puts the sheet away on a phone, to give the drawing the space. */
+  away?: boolean
   children: ReactNode
 }
 
 /** The working screens: the drawing fills the phone, tools sit under the thumb and open a sheet that can be dragged. */
-export function Workspace<T extends string>({ title, onBack, next, canvas, floating, message, onMessageDone, tools, tool, onTool, panel, children }: WorkspaceProps<T>) {
+export function Workspace<T extends string>({ title, onBack, next, canvas, floating, message, onMessageDone, tools, tool, onTool, panel, away, children }: WorkspaceProps<T>) {
   const inset = useSafeAreaInsets()
   const wide = useWindowDimensions().width >= 860
   const { saveFailed } = useStore()
@@ -92,7 +94,7 @@ export function Workspace<T extends string>({ title, onBack, next, canvas, float
           {floating ? <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 10 }}>{floating}</View> : null}
           {message ? <Toast key={message} text={message} onDone={onMessageDone} /> : null}
         </View>
-        {wide ? null : <Drawer level={level} onLevel={setLevel} room={body - (tools ? 60 + inset.bottom : 0)}>{content}</Drawer>}
+        {wide ? null : <Drawer level={away ? 0 : level} onLevel={setLevel} room={body - (tools ? 60 + inset.bottom : 0)}>{content}</Drawer>}
         {wide ? null : bar}
       </View>
       {wide ? <View style={{ width: 400, paddingTop: inset.top, backgroundColor: C.paper }}>{bar}{content}</View> : null}

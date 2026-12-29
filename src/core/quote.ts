@@ -2,7 +2,7 @@ import { catalogue } from './catalog'
 import { checks, worktopLength, type Design } from './layout'
 import { decorLabel, familyLabel, finishName, fittings, materials, SLOTS, slotsIn, sourceOf, WORKTOP_LENGTH } from './materials'
 import { decisions } from './progress'
-import { areas, wallName, walls } from './room'
+import { areas, HANDLES, hostOf, joinedTo, wallName, walls, wallsInside } from './room'
 import { formatArea, formatLength, formatWidth, MARKETS } from './units'
 
 export interface Contact {
@@ -67,9 +67,11 @@ export function specText(design: Design): string {
     `ROOM (${source})`,
     `Ceiling: ${len(room.height)}`,
     `Floor area: ${formatArea(areas(room).floor, market)}`,
-    ...sides.map((w) => {
-      const holes = room.openings.filter((o) => o.wall === w.index).map((o) => `${o.kind} ${len(o.width)} wide at ${len(o.offset)}`)
-      return `${wallName(w.index)}: ${len(w.length)}${w.open ? ' (open side)' : ''}${holes.length ? `; ${holes.join('; ')}` : ''}`
+    ...sides.filter((w) => hostOf(room, w.index) === w.index).map((w) => {
+      const holes = room.openings.filter((o) => o.wall === w.index).map((o) => `${o.kind} ${len(o.width)} wide at ${len(o.offset)}${o.kind === 'door' ? ` (hinge ${o.hinge ?? 'left'}, opens ${o.swing === 'out' ? 'outwards' : 'inwards'}, ${HANDLES[o.handle ?? 'lever'].toLowerCase()})` : ''}`)
+      const inside = wallsInside(room).find((p) => p.id === w.partition)
+      const joins = inside ? (['a', 'b'] as const).flatMap((end) => joinedTo(room, inside, end) ?? []).map((j) => wallName(j.index, room)) : []
+      return `${wallName(w.index, room)}: ${len(w.length)}${w.open ? ' (open side)' : `, ${len(w.thickness)} thick`}${inside ? `, inside the room${joins.length ? `, joined to ${joins.join(' and ')}` : ''}` : ''}${holes.length ? `; ${holes.join('; ')}` : ''}`
     }),
     '',
     'CABINETS',
@@ -79,7 +81,7 @@ export function specText(design: Design): string {
     'POSITIONS (from the first corner of each wall)',
     ...design.items.map((i) => i.wall === null
       ? `${spec[i.kind].name} ${formatWidth(i.width, market)}: centre ${len(i.x)} across, ${len(i.y)} down${i.turned ? ', turned' : ''}`
-      : `${wallName(i.wall)}, ${len(i.offset)}: ${spec[i.kind].name} ${formatWidth(i.width, market)}`),
+      : `${wallName(i.wall, room)}, ${len(i.offset)}: ${spec[i.kind].name} ${formatWidth(i.width, market)}`),
     '',
     `FINISHES: ${finishName(finish)} (Egger)`,
     ...slotsIn(design.items).map((s) => `${SLOTS[s]}: ${decorLabel(finish[s])}. ${familyLabel(finish.made[s])}. ${sourceOf(s, finish[s])}`),
