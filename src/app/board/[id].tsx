@@ -3,12 +3,12 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { bestTurn, cropped, luminance, spaceDrawing } from '../../core/drawing'
 import type { Design } from '../../core/layout'
-import { decor, DRAWERS, finishName, HINGES, liftsFor, SLOTS, slotDecors, type Finish, type Slot } from '../../core/materials'
+import { choice, decor, DRAWERS, finishName, HINGES, liftsFor, SLOTS, slotsIn, withBoard, type Finish, type Slot } from '../../core/materials'
 import { decisions, type ChoiceKey, type Decision } from '../../core/progress'
 import { saveSpec } from '../../spec'
 import { useStore } from '../../state/store'
 import { DrawingView } from '../../ui/DrawingView'
-import { Swatches, withBoard } from '../../ui/Finishes'
+import { BoardPicker } from '../../ui/Finishes'
 import { Icon } from '../../ui/Icon'
 import { Body, Button, C, F, Group, Notice, Row, Title } from '../../ui/kit'
 import { Missing, Page, Popup } from '../../ui/Screen'
@@ -26,14 +26,15 @@ function Board({ design }: { design: Design }) {
   const [editing, setEditing] = useState<ChoiceKey | null>(null)
   const [message, setMessage] = useState<string>()
   const all = decisions(design)
+  const extra = slotsIn(design.items).filter((s) => s === 'island' || s === 'tall')
   const sure = all.filter((d) => d.sure).length
   const picture = useMemo(() => cropped(spaceDrawing(design, bestTurn(design), 32).shapes), [design])
 
   const confirm = (next: Finish, key: ChoiceKey) => {
     setEditing(null)
-    update(design.id, { finish: next, sure: { ...design.sure, [key]: next[key] } })
+    update(design.id, { finish: next, sure: { ...design.sure, [key]: choice(next, key) } })
   }
-  const toggle = ({ key, sure: on }: Decision) => update(design.id, { sure: { ...design.sure, [key]: on ? undefined : finish[key] } })
+  const toggle = ({ key, sure: on }: Decision) => update(design.id, { sure: { ...design.sure, [key]: on ? undefined : choice(finish, key) } })
   const save = async () => {
     setMessage(undefined)
     try {
@@ -68,6 +69,7 @@ function Board({ design }: { design: Design }) {
             </View>
           </View>
         </View>
+        {extra.length ? <View style={{ height: 84, flexDirection: 'row', gap: 8 }}>{extra.map((slot) => <Sample key={slot} slot={slot} finish={finish} flex={1} onPress={() => setEditing(slot)} />)}</View> : null}
       </View>
 
       <View style={{ gap: 10 }}>
@@ -129,7 +131,7 @@ function Editor({ design, editing, onClose, onPick }: { design: Design; editing:
       <Row name="Push to open" note="Blum TIP-ON, no handles." on={finish.opening === 'push'} onPress={() => onPick({ ...finish, opening: 'push' }, 'opening')} />
     </Group>
   )
-  else if (editing) body = <Swatches options={slotDecors(editing)} chosen={finish[editing]} onPick={({ code }) => onPick(withBoard(finish, editing, code), editing)} />
+  else if (editing) body = <BoardPicker slot={editing} finish={finish} onPick={(id, family) => onPick(withBoard(finish, editing, id, family), editing)} />
   return (
     <Popup title={label} open={editing !== null} onClose={onClose}>
       <ScrollView style={{ maxHeight: height * 0.62, flexGrow: 0 }} contentContainerStyle={{ gap: 16, paddingBottom: 8 }}>{body}</ScrollView>

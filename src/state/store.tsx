@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Design, Item } from '../core/layout'
-import { presetFinish } from '../core/materials'
+import { choice, presetFinish, upgradeFinish } from '../core/materials'
 import type { Room } from '../core/room'
 import type { Market } from '../core/units'
 
@@ -21,6 +21,15 @@ interface Store {
 }
 const Context = createContext<Store | null>(null)
 
+/** Brings a kitchen saved by an earlier version up to date, keeping what the person confirmed. */
+function current(d: Design, palette?: string): Design {
+  if (!d.finish) return { ...d, finish: presetFinish(palette ?? '') }
+  if (d.finish.made) return d
+  const finish = upgradeFinish(d.finish)
+  const keys = Object.keys(d.sure ?? {}) as (keyof NonNullable<Design['sure']>)[]
+  return { ...d, finish, sure: Object.fromEntries(keys.filter((k) => d.sure![k] === d.finish[k]).map((k) => [k, choice(finish, k)])) }
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
@@ -32,7 +41,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     Promise.all([AsyncStorage.getItem(KEY), AsyncStorage.getItem(MARKET_KEY)])
       .then(([saved, place]) => {
         if (!live) return
-        if (saved) setDesigns((JSON.parse(saved) as (Design & { palette?: string })[]).map(({ palette, ...d }) => (d.finish ? d : { ...d, finish: presetFinish(palette ?? '') })))
+        if (saved) setDesigns((JSON.parse(saved) as (Design & { palette?: string })[]).map(({ palette, ...d }) => current(d, palette)))
         if (place === 'NG' || place === 'US') setMarketState(place)
       })
       .catch(() => live && setSaveFailed(true))

@@ -1,23 +1,22 @@
 import { catalogue, type ItemKind } from './catalog'
 import type { Design, Item } from './layout'
-import { DECORS, DRAWERS, HINGES, liftsFor, PRESETS, SLOTS, type Finish, type Slot } from './materials'
+import { DRAWERS, FAMILIES, fullId, HINGES, isDecor, liftsFor, PRESETS, SLOT_KEYS, upgradeFinish, type FamilyKey, type Slot } from './materials'
 import { isValidOutline, nextId, type Opening, type OpeningKind, type Room } from './room'
 import type { Market } from './units'
 
 /** What travels in a link: the room, cabinets and finishes. Never notes, contact details or the old kitchen. */
 export type Shared = Pick<Design, 'name' | 'market' | 'room' | 'items' | 'finish'>
 
-const SLOT_KEYS = Object.keys(SLOTS) as Slot[]
 const OPENINGS: OpeningKind[] = ['door', 'window', 'opening']
 const round = Math.round
 
 /** Packs a design into letters that are safe in a link. */
 export function toCode({ name, market, room, items, finish }: Shared): string {
   const data = [
-    1, name.slice(0, 60), market,
+    2, name.slice(0, 60), market,
     [room.corners.flatMap((c) => [round(c.x), round(c.y)]), room.openSides, round(room.height), room.openings.map((o) => [o.kind, o.wall, round(o.offset), round(o.width), round(o.sill), round(o.height)]), room.source],
     items.map((i) => (i.wall === null ? [i.kind, i.width, null, round(i.x), round(i.y), i.turned ? 1 : 0] : [i.kind, i.width, i.wall, round(i.offset)])),
-    [...SLOT_KEYS.map((s) => finish[s]), finish.preset, finish.opening, finish.drawers, finish.hinges, finish.lift],
+    [SLOT_KEYS.map((s) => [finish[s], finish.made[s]]), finish.preset, finish.opening, finish.drawers, finish.hinges, finish.lift],
   ]
   const bytes = encodeURIComponent(JSON.stringify(data)).replace(/%([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
   return btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -50,7 +49,7 @@ const one = <T,>(v: unknown, of: readonly T[]): T => {
 
 function read(value: unknown): Shared {
   const [version, name, place, roomIn, itemsIn, finishIn] = list(value, 6)
-  one(version, [1])
+  one(version, [1, 2])
   if (typeof name !== 'string') throw new Bad()
   const market = one<Market>(place, ['NG', 'US'])
 
@@ -78,15 +77,27 @@ function read(value: unknown): Shared {
       : { ...base, wall: wall(on), offset: whole(a, 0, 40000), x: 0, y: 0, turned: false })
   }
 
-  const f = list(finishIn, 9)
-  const boards = Object.fromEntries(SLOT_KEYS.map((s, i) => [s, one(f[i], DECORS.map((d) => d.code))])) as Record<Slot, string>
-  const finish: Finish = {
-    ...boards,
-    preset: one(f[4], [null, ...PRESETS.map((p) => p.key)]),
-    opening: one(f[5], ['handles', 'push'] as const),
-    drawers: one(f[6], DRAWERS.map((d) => d.key)),
-    hinges: one(f[7], HINGES.map((h) => h.key)),
-    lift: one(f[8], liftsFor(market).map((l) => l.key)),
+  const board = (v: unknown): string => {
+    const id = typeof v === 'string' ? fullId(v) : ''
+    if (!isDecor(id)) throw new Bad()
+    return id
   }
+  // Links made before December 2026 list four boards and no products.
+  const all = list(finishIn, 9)
+  const f = version === 1 ? all.slice(3) : all
+  const boards = version === 1
+    ? { lower: board(all[0]), upper: board(all[1]), worktop: board(all[2]), splashback: board(all[3]) }
+    : (Object.fromEntries(list(f[0], 6).map((v, i) => [SLOT_KEYS[i], board(list(v, 2)[0])])) as Record<Slot, string>)
+  const made = version === 1 ? undefined : (Object.fromEntries(list(f[0], 6).map((v, i) => [SLOT_KEYS[i], one(list(v, 2)[1], Object.keys(FAMILIES) as FamilyKey[])])) as Record<Slot, FamilyKey>)
+  if (made && Object.keys(made).length !== SLOT_KEYS.length) throw new Bad()
+  const finish = upgradeFinish({
+    ...boards,
+    made,
+    preset: one(f[1], [null, ...PRESETS.map((p) => p.key)]),
+    opening: one(f[2], ['handles', 'push'] as const),
+    drawers: one(f[3], DRAWERS.map((d) => d.key)),
+    hinges: one(f[4], HINGES.map((h) => h.key)),
+    lift: one(f[5], liftsFor(market).map((l) => l.key)),
+  })
   return { name: name.trim().slice(0, 60) || 'Shared kitchen', market, room, items, finish }
 }

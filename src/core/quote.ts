@@ -1,6 +1,6 @@
 import { catalogue } from './catalog'
 import { checks, worktopLength, type Design } from './layout'
-import { decorLabel, finishName, materials, WORKTOP_LENGTH } from './materials'
+import { decorLabel, familyLabel, finishName, fittings, materials, SLOTS, slotsIn, sourceOf, WORKTOP_LENGTH } from './materials'
 import { decisions } from './progress'
 import { areas, wallName, walls } from './room'
 import { formatArea, formatLength, formatWidth, MARKETS } from './units'
@@ -82,13 +82,12 @@ export function specText(design: Design): string {
       : `${wallName(i.wall)}, ${len(i.offset)}: ${spec[i.kind].name} ${formatWidth(i.width, market)}`),
     '',
     `FINISHES: ${finishName(finish)} (Egger)`,
-    `Lower cabinets: ${decorLabel(finish.lower)}`,
-    `Wall and tall: ${decorLabel(finish.upper)}`,
-    `Worktop: ${decorLabel(finish.worktop)} (Egger 38 mm, stock to be confirmed)`,
-    `Splashback: ${decorLabel(finish.splashback)}`,
+    ...slotsIn(design.items).map((s) => `${SLOTS[s]}: ${decorLabel(finish[s])}. ${familyLabel(finish.made[s])}. ${sourceOf(s, finish[s])}`),
     `Opening: ${finish.opening === 'push' ? 'push to open, no handles (Blum TIP-ON)' : 'handles, to be chosen'}`,
+    ...(design.items.length ? ['', 'BLUM FITTINGS (configurator web code, page in the 2024/2025 catalogue PDF)', ...fittings(design).map((f) => `${f.use}: ${f.name}, ${f.code ? `${f.code[0]}, p. ${f.code[1]}` : 'TIP-ON version to be confirmed'}`), 'Needed before parts are confirmed: front weight and thickness, door overlay, drawer length and load', ''] : []),
+    'Availability: not checked with the supplier yet, for boards and fittings',
     open.length ? `Still open: ${open.join(', ')}` : 'All choices confirmed by the customer',
-    ...(design.items.length ? ['', 'MATERIALS (estimate, before cutting waste)', ...needs.boards.map((b) => `${b.use}: ${b.area.toFixed(1)} m² of ${decorLabel(b.code)}`), ...needs.fittings.map((f) => `${f.name}: ${f.count}${f.unit}`)] : []),
+    ...(design.items.length ? ['', 'MATERIALS (estimate, before cutting waste)', ...needs.boards.map((b) => `${b.use}: ${b.area.toFixed(1)} m² of ${decorLabel(b.id)}`), ...needs.fittings.map((f) => `${f.name}: ${f.count}${f.unit}`)] : []),
     ...(checks(room, market, design.items).length ? ['', 'PLANNING NOTES', ...checks(room, market, design.items).map((c) => c.text)] : []),
     '',
     'Sizes are for planning. A site measure is needed before anything is made.',

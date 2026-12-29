@@ -79,7 +79,7 @@ function Quote({ design }: { design: Design }) {
         {items.length ? <Row name="Cabinets and appliances" value={String(items.length)} end={shown === 'items' ? 'down' : 'next'} onPress={() => setShown(shown === 'items' ? null : 'items')} /> : <Row name="No cabinets yet" note="You can still send the room and ask us to design it." />}
         {shown === 'items' ? list.map((r) => <Row key={r.name + r.width} name={r.name} note={formatWidth(r.width, market)} value={String(r.count)} />) : null}
         {items.length ? <Row name="Materials" value={finishName(design.finish)} end={shown === 'materials' ? 'down' : 'next'} onPress={() => setShown(shown === 'materials' ? null : 'materials')} /> : null}
-        {shown === 'materials' ? needs.boards.map((b) => <Row key={b.use} name={b.use} note={`Egger ${decorLabel(b.code)}`} value={`${b.area.toFixed(1)} m²`} />) : null}
+        {shown === 'materials' ? needs.boards.map((b) => <Row key={b.use} name={b.use} note={`Egger ${decorLabel(b.id)}`} value={`${b.area.toFixed(1)} m²`} />) : null}
         {shown === 'materials' ? needs.fittings.map((f) => <Row key={f.name} name={f.name} value={`${f.count}${f.unit}`} />) : null}
         {items.length ? <Row name={open ? `${open} of ${choices.length} choices not confirmed yet` : 'All choices confirmed'} note={open ? 'You can still ask for a quote.' : undefined} onPress={() => router.push({ pathname: '/board/[id]', params: { id: design.id } })} /> : null}
         <Row name="Worktop" value={formatLength(worktopLength(market, items), market)} />

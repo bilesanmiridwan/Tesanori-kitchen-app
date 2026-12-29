@@ -1,5 +1,5 @@
 import type { Design } from './layout'
-import { decor, DRAWERS, HINGES, liftsFor, SLOTS, type Slot } from './materials'
+import { choice, decor, DRAWERS, familyLabel, HINGES, liftsFor, SLOTS, slotsIn, type Slot } from './materials'
 
 export type ChoiceKey = Slot | 'opening' | 'drawers' | 'hinges' | 'lift'
 export interface Decision {
@@ -16,14 +16,14 @@ export interface Decision {
 /** Every material choice this kitchen needs. Fittings appear only when a cabinet uses them. */
 export function decisions({ items, market, finish, sure = {} }: Design): Decision[] {
   const has = (...kinds: string[]) => items.some((i) => kinds.includes(i.kind))
-  const row = (key: ChoiceKey, label: string, name: string, note: string, slot?: Slot): Decision => ({ key, label, name, note, slot, sure: sure[key] === finish[key] })
+  const row = (key: ChoiceKey, label: string, name: string, note: string, slot?: Slot): Decision => ({ key, label, name, note, slot, sure: sure[key] === choice(finish, key) })
   const drawer = DRAWERS.find((o) => o.key === finish.drawers)!
   const hinge = HINGES.find((o) => o.key === finish.hinges)!
   const lift = liftsFor(market).find((o) => o.key === finish.lift) ?? liftsFor(market)[0]!
   return [
-    ...(Object.keys(SLOTS) as Slot[]).map((slot) => {
+    ...slotsIn(items).map((slot) => {
       const d = decor(finish[slot])
-      return row(slot, SLOTS[slot], d.name, `Egger ${d.code} ST${d.texture}`, slot)
+      return row(slot, SLOTS[slot], d.name, `Egger ${d.code} ${d.texture}, ${familyLabel(finish.made[slot]).toLowerCase()}`, slot)
     }),
     finish.opening === 'push' ? row('opening', 'How it opens', 'Push to open', 'Blum TIP-ON, no handles.') : row('opening', 'How it opens', 'Handles', 'We help you choose the handles.'),
     ...(has('drawers') ? [row('drawers', 'Drawers', `Blum ${drawer.name}`, drawer.note)] : []),

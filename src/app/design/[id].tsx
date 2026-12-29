@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native'
 import { catalogue, type ItemKind } from '../../core/catalog'
 import { bestTurn, itemDrawing, wallsToShow, type Scene } from '../../core/drawing'
 import { addItem, checks, duplicateItem, gaps, problem, setGap, suggest, type Design, type Item, type Side } from '../../core/layout'
-import type { Finish, Slot } from '../../core/materials'
+import { slotsIn, type Finish, type Slot } from '../../core/materials'
 import { wallName } from '../../core/room'
 import { formatLength, formatWidth } from '../../core/units'
 import { canTapeOut, showInRoom } from '../../scanner'
@@ -170,7 +170,7 @@ function Editor({ design }: { design: Design }) {
           </Group>
         </>
       ) : null}
-      {!item && tab === 'colours' ? <><Group><Row icon="materials" name="Your materials" note="See everything together, then confirm each choice." onPress={() => router.push({ pathname: '/board/[id]', params: { id: design.id } })} /></Group><Boards key={boards} start={boards} finish={finish} onChange={(next) => update(design.id, { finish: next })} /></> : null}
+      {!item && tab === 'colours' ? <><Group><Row icon="materials" name="Your materials" note="See everything together, then confirm each choice." onPress={() => router.push({ pathname: '/board/[id]', params: { id: design.id } })} /></Group><Boards key={boards} start={boards} slots={slotsIn(items)} finish={finish} onChange={(next) => update(design.id, { finish: next })} /></> : null}
       {!item && tab === 'fittings' ? <Fittings finish={finish} market={market} onChange={(next) => update(design.id, { finish: next })} /> : null}
       {!item && tab === 'check' ? (
         <>
