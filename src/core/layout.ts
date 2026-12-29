@@ -1,6 +1,6 @@
 import { catalogue, specOf, type ItemKind, type Spec } from './catalog'
 import { distanceToSegment, hostOf, insideOutline, keepPlace, nextId, OPENING_NAMES, openingsOn, outline, overlaps, slab, wallName, walls, wallsInside, type Point, type Room, type Wall } from './room'
-import type { Finish } from './materials'
+import type { ChoiceKey, Finish, Part } from './materials'
 import { formatLength, type Market } from './units'
 
 export interface Item {
@@ -18,6 +18,37 @@ export interface Item {
   x: number
   y: number
   turned: boolean
+  /** Finishes chosen for this cabinet alone, in place of its zone's. */
+  own?: Partial<Record<Part, string>>
+}
+/** Something on the moodboard. Places are parts of the board's width, so it looks the same at any size. */
+export interface Tile {
+  ref: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+export interface Mood {
+  tiles: Tile[]
+  /** Taken off the board by the person. */
+  hidden: string[]
+}
+/** A saved alternative: its finishes, those of single cabinets, and its board. */
+export interface Option {
+  id: string
+  name: string
+  finish: Finish
+  own: Record<string, NonNullable<Item['own']>>
+  mood?: Mood
+}
+export interface Picture {
+  id: string
+  name: string
+  /** A small JPEG as a data address, so it stays on this device. */
+  image: string
+  /** Width over height. */
+  ratio: number
 }
 export interface Design {
   id: string
@@ -29,7 +60,10 @@ export interface Design {
   notes: string
   updated: string
   /** The value each material had when the person confirmed it. */
-  sure?: Partial<Record<Exclude<keyof Finish, 'made' | 'preset'>, string>>
+  sure?: Partial<Record<ChoiceKey, string>>
+  mood?: Mood
+  options?: Option[]
+  pictures?: Picture[]
   /** When a quote request was last opened in email or WhatsApp. */
   asked?: string
 }
@@ -562,8 +596,21 @@ export function suggest(room: Room, market: Market): Item[] {
   return items
 }
 
+/** Puts something in the free place nearest to a spot along one wall. */
+export function placeNear(room: Room, market: Market, items: Item[], kind: ItemKind, wall: number, near: number): Item | null {
+  const width = catalogue(market)[kind].widths[0]!
+  const spots = offsets(room, market, walls(room)[wall]!, width, items).map((o) => make(kind, width, wall, o, items)).filter((i) => fits(room, market, i, items))
+  return spots.sort((a, b) => Math.abs(a.offset - near) - Math.abs(b.offset - near))[0] ?? null
+}
+
+/** A cabinet at one exact place, or null when something is in the way. */
+export function placeAt(room: Room, market: Market, items: Item[], kind: ItemKind, wall: number, offset: number): Item | null {
+  const item = make(kind, catalogue(market)[kind].widths[0]!, wall, offset, items)
+  return fits(room, market, item, items) ? item : null
+}
+
 /** Fills each free stretch of a wall with the standard cabinets that leave the smallest gap. */
-function fill(room: Room, market: Market, items: Item[], wall: Wall, kind: 'base' | 'wall') {
+export function fill(room: Room, market: Market, items: Item[], wall: Wall, kind: 'base' | 'wall') {
   const widths = [...catalogue(market)[kind].widths].filter((w) => w <= 920).sort((a, b) => b - a)
   const smallest = widths[widths.length - 1]!
   const clear = (item: Item) => fits(room, market, item, items) && (kind === 'wall' || items.every((i) => footprint(room, market, i).spec.z > 0 || facingGap(footprint(room, market, item), footprint(room, market, i)) >= 1000))
@@ -571,7 +618,8 @@ function fill(room: Room, market: Market, items: Item[], wall: Wall, kind: 'base
     const start = offsets(room, market, wall, smallest, items).find((o) => clear(make(kind, smallest, wall.index, o, items)))
     if (start === undefined) return
     let length = smallest
-    while (start + length + 10 <= wall.length + 1 && clear(make(kind, length + 10, wall.index, start, items))) length += 10
+    // Coarse steps first, then millimetres, so that sizes in inches fit exactly too.
+    for (const step of [10, 1]) while (start + length + step <= wall.length + 1 && clear(make(kind, length + step, wall.index, start, items))) length += step
     let at = start
     for (const width of pack(widths, length)) {
       items.push(make(kind, width, wall.index, at, items))

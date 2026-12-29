@@ -2,7 +2,7 @@ import * as Linking from 'expo-linking'
 import * as MailComposer from 'expo-mail-composer'
 import * as Print from 'expo-print'
 import { Platform } from 'react-native'
-import { quoteHtml } from './core/drawing'
+import { packageHtml } from './core/pack'
 import type { Design } from './core/layout'
 
 /** The studio's published contacts, the same ones tesanori.com uses. */
@@ -15,7 +15,7 @@ export type Sent = 'sent' | 'opened' | 'cancelled'
 export async function sendByEmail(design: Design, name: string, text: string): Promise<Sent> {
   const subject = `TESANORI Kitchen quote request: ${name.trim()}`
   if (Platform.OS !== 'web' && (await MailComposer.isAvailableAsync())) {
-    const { uri } = await Print.printToFileAsync({ html: quoteHtml(design, 'TESANORI Kitchen', text) })
+    const { uri } = await Print.printToFileAsync({ html: packageHtml(design, text) })
     const { status } = await MailComposer.composeAsync({ recipients: [EMAIL], subject, body: text, attachments: [uri] })
     return status === MailComposer.MailComposerStatus.SENT ? 'sent' : status === MailComposer.MailComposerStatus.CANCELLED ? 'cancelled' : 'opened'
   }

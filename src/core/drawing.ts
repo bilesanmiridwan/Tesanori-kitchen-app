@@ -1,6 +1,7 @@
 import { catalogue, specOf, type ItemKind } from './catalog'
 import { footprint, problem, type Item } from './layout'
-import { decor, SLOT_KEYS, slotOf, type Finish, type Slot } from './materials'
+import { isCustom, materialOf, parseValue, slotOf, splashSpan, thicknessOf, valueOn, zoneOf, type Decor, type Finish, type Part, type Slot } from './materials'
+import { parsePull, PULLS, type Style } from './pulls'
 import type { Align } from './align'
 import { sideId, type Dim } from './edit'
 import { bounds, doorLeaf, HANDLES, hostOf, insideOutline, joinedTo, openingsOn, shapeRoom, slab, wallName, walls, wallsInside, type HandleKey, type Opening, type Point, type Room, type Wall } from './room'
@@ -12,7 +13,7 @@ import { insideSeen, spaceLens, type Lens } from './view'
  * Shapes the app draws with react-native-svg and the quote PDF prints as plain SVG.
  */
 export type Shape =
-  | { t: 'poly'; pts: Point[]; fill?: string; stroke?: string; sw?: number; dash?: string; open?: boolean; opacity?: number; id?: string; slot?: Slot; holes?: Point[][]; touch?: boolean }
+  | { t: 'poly'; pts: Point[]; fill?: string; stroke?: string; sw?: number; dash?: string; open?: boolean; opacity?: number; id?: string; slot?: Slot; holes?: Point[][]; touch?: boolean; part?: 'pull' | 'tap' }
   | { t: 'text'; x: number; y: number; size: number; text: string; fill: string; rotate?: number; bold?: boolean }
 export interface Drawing {
   shapes: Shape[]
@@ -41,16 +42,24 @@ const SHEETS = {
   green: { floor: '#3b5334', grid: '#48613f', ink: '#f2efe7', soft: '#b4c2ab', mark: '#ffb27e', glass: '#344a2e', item: '#516a48', chosen: '#ffb27e', wrong: '#8a4a33', tag: '#1c2a1d' },
 }
 
-function colours(f: Finish) {
-  const boards = Object.fromEntries(SLOT_KEYS.map((s) => [s, decor(f[s]).color])) as Record<Slot, string>
-  return { ...boards, handle: (front: string) => (f.opening === 'push' ? null : luminance(front) > 110 ? '#262622' : '#c9b27a') }
+const STEEL = '#b9bcb6'
+interface Pull {
+  style: Style
+  color: string
 }
-
-/** The colour of a cabinet's front, and the choice that sets it. Steel appliances have none. */
-function bodyOf(kind: ItemKind, market: Market, palette: ReturnType<typeof colours>): { body: string; slot: Slot | null } {
-  const slot = slotOf(kind, market)
-  if (!slot) return { body: '#b9bcb6', slot }
-  return { body: palette[slot], slot }
+/** The materials on one cabinet: its own, or those of its zone. Steel appliances have no front to choose. */
+function paintOf({ finish, market }: Pick<Scene, 'finish' | 'market'>, item: Item) {
+  const of = (part: Part) => {
+    const value = valueOn(finish, item, part, market)
+    return value ? materialOf(finish, parseValue(value).id) : null
+  }
+  const [front, worktop, splashback] = [of('front'), of('worktop'), of('splashback')]
+  const body = front?.color ?? STEEL
+  const top = valueOn(finish, item, 'worktop', market)
+  const pull = item.own?.pull ?? finish.pull
+  const auto = { style: 'bar' as const, color: luminance(body) > 110 ? '#262622' : '#c9b27a' }
+  const handle: Pull | null = finish.opening === 'push' ? null : !pull || !front ? auto : isCustom(pull) ? { style: 'bar', color: materialOf(finish, parseValue(pull).id).color } : { style: parsePull(pull).style, color: PULLS.metal(pull) }
+  return { body, front, slot: slotOf(item.kind, market), worktop, splashback, handle, top: worktop?.color ?? STEEL, topSlot: zoneOf('worktop', item.kind, market) ? ('worktop' as const) : null, slab: catalogue(market)[item.kind].worktop ? Math.max(8, Math.min(100, (top && thicknessOf(finish, top)) || 20)) : 0 }
 }
 
 /** Scaled plan. All coordinates are room millimetres, so a touch maps straight back to the room. */
@@ -61,7 +70,6 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
   const unit = Math.max(width, depth) / 100
   const shapes: Shape[] = [{ t: 'poly', pts: room.corners, fill: look.floor }]
   const spec = catalogue(market)
-  const palette = colours(scene.finish)
   // Floor tiles, 600 mm or 2 ft, to give a sense of scale.
   const tile = market === 'US' ? 610 : 600
   for (const axis of ['x', 'y'] as const) {
@@ -150,7 +158,7 @@ export function planDrawing(scene: Scene, options: { existing?: boolean; labels?
     const at = (s: number, t: number): Point => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
     shapes.push({
       t: 'poly', pts: f.corners,
-      fill: wrong ? look.wrong : chosen ? look.chosen : upper ? undefined : f.spec.worktop && look === SHEETS.paper ? palette.worktop : look.item,
+      fill: wrong ? look.wrong : chosen ? look.chosen : upper ? undefined : f.spec.worktop && look === SHEETS.paper ? paintOf(scene, item).top : look.item,
       stroke: wrong ? look.mark : chosen ? look.ink : upper ? look.soft : look.ink, sw: unit * (chosen ? 0.7 : 0.35), dash: upper && !chosen ? `${unit} ${unit * 0.8}` : undefined,
     })
     if (upper) continue
@@ -279,6 +287,13 @@ function hardware(shapes: Shape[], style: HandleKey, length: number, at: (u: num
   }
 }
 
+/** A cabinet handle on a corner of a door, for choosing it. */
+export function pullDrawing(style: Style, metal: string, front = '#e4d8c3'): Drawing {
+  const shapes: Shape[] = [{ t: 'poly', pts: [{ x: -900, y: -2000 }, { x: 900, y: -2000 }, { x: 900, y: 900 }, { x: -900, y: 900 }], fill: '#f2efe7' }, { t: 'poly', pts: [{ x: -900, y: -800 }, { x: 600, y: -800 }, { x: 600, y: 900 }, { x: -900, y: 900 }], fill: front, stroke: contrast(front), sw: 5 }]
+  fronts(shapes, { style, color: metal }, { id: '', kind: 'base', width: 600, wall: 0, offset: 0, x: 0, y: 0, turned: false }, 600, -900, 800, (s, h) => ({ x: s, y: -h }), 'none')
+  return { shapes: shapes.filter((s) => s.t !== 'poly' || s.stroke !== 'none'), box: { x: 330, y: -900, width: 360, height: 360 } }
+}
+
 /** A close picture of one handle on a door, for choosing it. */
 export function handleDrawing(style: HandleKey): Drawing {
   const [w, h, mid, middle] = style === 'bar' ? [1300, 1300, 1050, 165] : [390, 390, 1000, style === 'lever' ? 115 : 165]
@@ -302,9 +317,9 @@ interface Solid {
  * Axonometric view. Walls facing away from the viewer are left out, so the kitchen is always visible.
  * `turn` rotates the room and `tilt` raises the eye, both in degrees.
  */
-export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing {
+export function spaceDrawing(scene: Scene, turn: number, tilt: number, { rich = false }: { rich?: boolean } = {}): Drawing {
   const { room, items, market } = scene
-  const palette = colours(scene.finish)
+  const paints = new Map(items.map((i) => [i.id, paintOf(scene, i)]))
   const lens = spaceLens(turn, tilt)
   const project = lens.project
   const toViewer = { x: -lens.up.x, y: -lens.up.y }
@@ -376,10 +391,16 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
         const cuts = holes.map((o) => ({ s0: o.offset, s1: o.offset + o.width, z0: o.sill, z1: o.sill + o.height }))
         face(quad(0, w.length, 0, room.height), paint, pen, on ? 14 : 4, { opacity, holes: cuts.map((c) => flat(quad(c.s0, c.s1, c.z0, c.z1))) })
         for (const i of items) if (i.wall === w.index && spec[i.kind].worktop) {
-          const [s0, s1, z0, z1] = [i.offset, i.offset + i.width, spec.base.height, spec.wall.z]
+          const [s0, s1, z0, z1] = [...splashSpan(scene, i), spec.base.height, spec.wall.z]
           const over = cuts.map((c) => ({ s0: Math.max(s0, c.s0), s1: Math.min(s1, c.s1), z0: Math.max(z0, c.z0), z1: Math.min(z1, c.z1) })).filter((c) => c.s1 > c.s0 && c.z1 > c.z0)
-          face(quad(s0, s1, z0, z1), palette.splashback, palette.splashback, 4, { holes: over.map((c) => flat(quad(c.s0, c.s1, c.z0, c.z1))) })
+          const { splashback } = paints.get(i.id)!
+          if (!splashback) continue
+          face(quad(s0, s1, z0, z1), splashback.color, splashback.color, 4, { id: i.id, holes: over.map((c) => flat(quad(c.s0, c.s1, c.z0, c.z1))) })
           tag('splashback')
+          if (!rich) continue
+          if (!over.length) texture(shapes, splashback, flat(quad(s0, s1, z0, z1)), `${i.id}s`)
+          // The cabinets above throw a soft shadow on the wall.
+          if (items.some((o) => o.wall === i.wall && spec[o.kind].group === 'Wall' && o.offset < s1 && o.offset + o.width > s0)) face(quad(s0, s1, z1 - 110, z1), INK, 'none', 0, { opacity: 0.12, id: i.id, slot: 'splashback' })
         }
         for (const o of holes) {
           const picked = scene.selected === o.id
@@ -424,14 +445,39 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
     }
   }
 
+  const dressed = rich ? (items.find((i) => i.kind === 'drawers' && i.wall !== null) ?? items.find((i) => i.kind === 'base')) : undefined
+  if (rich) for (const i of items) if (i.kind === 'island') solids.push(...around(i))
+  /** Stools and lamps for an island, so a picture shows how it is used. */
+  function around(item: Item): Solid[] {
+    const f = footprint(room, market, item)
+    const at = (s: number, t: number): Point => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
+    const box = (s: number, t: number, r: number) => [at(s - r, t - r), at(s + r, t - r), at(s + r, t + r), at(s - r, t + r)]
+    const round = (s: number, t: number, r: number, z: number) => ring(at(s, t), r).map((p) => project(p, z))
+    const n = Math.max(2, Math.floor(f.width / 700))
+    const spots = Array.from({ length: n }, (_, i) => (f.width * (i + 0.5)) / n)
+    const wood = '#8a6a48'
+    return [
+      ...spots.map((s): Solid => ({ plan: box(s, -260, 170), z0: 0, z1: 660, draw: () => {
+        for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) shapes.push({ t: 'poly', pts: [project(at(s + x * 150, -260 + y * 150), 0), project(at(s + x * 100, -260 + y * 100), 640)], open: true, stroke: shade(wood, 0.8), sw: 26 })
+        shapes.push({ t: 'poly', pts: round(s, -260, 170, 625), fill: shade(wood, 0.8), stroke: INK, sw: 4 }, { t: 'poly', pts: round(s, -260, 170, 660), fill: wood, stroke: INK, sw: 4 })
+      } })),
+      ...[0.27, 0.73].map((k): Solid => ({ plan: box(f.width * k, f.depth / 2, 150), z0: 1650, z1: room.height, draw: () => {
+        const [s, t] = [f.width * k, f.depth / 2]
+        shapes.push({ t: 'poly', pts: [project(at(s, t), 1900), project(at(s, t), room.height)], open: true, stroke: INK, sw: 9 })
+        const [low, high] = [round(s, t, 150, 1650), round(s, t, 55, 1900)]
+        shapes.push({ t: 'poly', pts: hull([...low, ...high]), fill: '#e9dfc9', stroke: INK, sw: 5 }, { t: 'poly', pts: low, fill: '#fff3cf', stroke: INK, sw: 4 })
+      } })),
+    ]
+  }
+
   for (const item of items) {
     const f = footprint(room, market, item)
     const chosen = item.id === scene.selected
     const at = (s: number, t: number): Point => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
     const { z, height } = f.spec
     const top = z + height
-    const slab = f.spec.worktop ? 40 : 0
-    const { body, slot } = bodyOf(item.kind, market, palette)
+    const paint = paints.get(item.id)!
+    const { slab, body, slot, topSlot } = paint
     const line = chosen ? (scene.wrong ? '#d2452d' : CLAY) : contrast(body)
     const sw = chosen ? 14 : 5
     solids.push({
@@ -448,16 +494,24 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
           const [A, B] = [at(...p), at(...q)]
           face([[A, z], [B, z], [B, top - slab], [A, top - slab]], shade(body, light), line, sw)
           if (slot) tag(slot)
+          if (rich && paint.front && slot) for (const [a, b] of front ? panels(item, f.width) : [[0, 1]] as const) texture(shapes, paint.front, [project(mix(A, B, a), z), project(mix(A, B, b), z), project(mix(A, B, b), top - slab), project(mix(A, B, a), top - slab)], `${item.id}${light}${a}`)
           if (slab) {
-            face([[A, top - slab], [B, top - slab], [B, top], [A, top]], shade(palette.worktop, light), line, sw)
-            tag('worktop')
+            face([[A, top - slab], [B, top - slab], [B, top], [A, top]], shade(paint.top, light), line, sw)
+            if (topSlot) tag(topSlot)
           }
-          if (front) fronts(shapes, palette.handle(body), item, f.width, z, top - slab, (s, h) => project(at(s, f.depth), h), line)
+          if (front) fronts(shapes, paint.handle, item, f.width, z, top - slab, (s, h) => project(at(s, f.depth), h), line)
         }
-        face([[at(0, 0), top], [at(f.width, 0), top], [at(f.width, f.depth), top], [at(0, f.depth), top]], slab ? palette.worktop : shade(body, 1.06), line, sw)
-        if (slab || slot) tag(slab ? 'worktop' : slot!)
+        face([[at(0, 0), top], [at(f.width, 0), top], [at(f.width, f.depth), top], [at(0, f.depth), top]], slab ? paint.top : shade(body, 1.06), rich && slab ? shade(paint.top, 0.93) : line, sw)
+        const cover = slab ? topSlot : slot
+        if (cover) tag(cover)
+        if (rich && slab && paint.worktop && item.kind !== 'hob') texture(shapes, paint.worktop, [project(at(0, 0), top), project(at(f.width, 0), top), project(at(f.width, f.depth), top), project(at(0, f.depth), top)], `${item.id}t`, true)
         const flat = (pts: Point[], fill: string) => shapes.push({ t: 'poly', pts: pts.map((p) => project(p, top)), fill, stroke: INK, sw: 4 })
         if (item.kind === 'sink') flat([at(f.width * 0.18, 110), at(f.width * 0.82, 110), at(f.width * 0.82, 480), at(f.width * 0.18, 480)], '#9fa49d')
+        if (rich) {
+          const metal = scene.finish.pull && !isCustom(scene.finish.pull) ? PULLS.metal(scene.finish.pull) : '#8f948c'
+          if (item.kind === 'sink') tap(shapes, metal, (s, t, h) => project(at(f.width / 2 + s, t), top + h))
+          if (item.id === dressed?.id) still(shapes, (s, t, h) => project(at(f.width / 2 + s, t), top + h))
+        }
         if (item.kind === 'hob') {
           flat([at(f.width * 0.06, 60), at(f.width * 0.94, 60), at(f.width * 0.94, 540), at(f.width * 0.06, 540)], '#262b27')
           for (const [s, t] of [[0.28, 180], [0.72, 180], [0.28, 420], [0.72, 420]] as const) shapes.push({ t: 'poly', pts: ring(at(f.width * s, t), 75).map((p) => project(p, top)), stroke: '#9fa49d', sw: 6 })
@@ -467,6 +521,20 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
   }
 
   shapes.push({ t: 'poly', pts: room.corners.map((p) => project(p, 0)), fill: '#d9cdb8', stroke: SOFT, sw: 6 })
+  if (rich) {
+    // Floorboards, and a soft shadow where each cabinet meets them.
+    const deep = bounds(room.corners).depth
+    for (let y = 190; y < deep; y += 190) {
+      const ends = crossings(room.corners, 'y', y)
+      for (let i = 0; i + 1 < ends.length; i += 2) shapes.push({ t: 'poly', pts: [project({ x: ends[i]!, y }, 0), project({ x: ends[i + 1]!, y }, 0)], open: true, stroke: '#a8977a', sw: 5, opacity: 0.45 })
+    }
+    for (const i of items) if (spec[i.kind].z === 0) {
+      const f = footprint(room, market, i)
+      const at = (s: number, t: number) => project({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t }, 0)
+      const [s0, s1, t0] = i.wall === null ? [-120, f.width + 120, -120] : [0, f.width, 0]
+      shapes.push({ t: 'poly', pts: [at(s0, t0), at(s1, t0), at(s1, f.depth + 150), at(s0, f.depth + 150)], fill: INK, opacity: 0.13 })
+    }
+  }
   for (const s of backToFront(solids, toViewer)) {
     const from = shapes.length
     s.draw()
@@ -493,11 +561,29 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
 }
 
 /** Doors, drawers and handles on the front of a cabinet. `at` maps along the front and up it. */
-function fronts(shapes: Shape[], handle: string | null, item: Item, width: number, z0: number, z1: number, at: (s: number, h: number) => Point, line: string) {
+function fronts(shapes: Shape[], handle: Pull | null, item: Item, width: number, z0: number, z1: number, at: (s: number, h: number) => Point, line: string) {
   const stroke = (pts: Point[], color = line, sw = 5) => shapes.push({ t: 'poly', pts, open: true, stroke: color, sw })
   const plinth = item.kind === 'hood' || item.kind === 'wall' ? z0 : z0 + 100
   if (plinth !== z0) stroke([at(0, plinth), at(width, plinth)])
-  const pull = (s0: number, s1: number, h0: number, h1: number) => handle && stroke([at(s0, h0), at(s1, h1)], handle, 16)
+  const pull = (s0: number, s1: number, h0: number, h1: number) => {
+    if (!handle) return
+    const [s, h, tall] = [(s0 + s1) / 2, (h0 + h1) / 2, s0 === s1]
+    const put = (shape: Omit<Poly, 't'>) => shapes.push({ t: 'poly', ...(item.kind === 'fridge' || item.kind === 'hob' ? null : { part: 'pull' as const }), ...shape })
+    const bar = (pts: Point[], sw: number) => put({ pts, open: true, stroke: handle.color, sw })
+    const style = item.kind === 'fridge' || item.kind === 'hob' ? 'bar' : handle.style
+    if (style === 'bar') bar([at(s0, h0), at(s1, h1)], 16)
+    else if (style === 'slim') bar(tall ? [at(s, h0 - 60), at(s, h1 + 60)] : [at(s0 - width * 0.12, h), at(s1 + width * 0.12, h)], 8)
+    else if (style === 'knob') put({ pts: Array.from({ length: 12 }, (_, i) => at(s + Math.cos((i * Math.PI) / 6) * 23, h + Math.sin((i * Math.PI) / 6) * 23)), fill: handle.color, stroke: shade(handle.color, 0.6), sw: 4 })
+    else if (style === 'cup') put({ pts: Array.from({ length: 9 }, (_, i) => at(s + Math.cos((i * Math.PI) / 8) * 52, h - 16 + Math.sin((i * Math.PI) / 8) * 42)), fill: handle.color, stroke: shade(handle.color, 0.6), sw: 4 })
+    else {
+      // An edge pull sits on the edge of the door or drawer that the hand reaches first.
+      const edge = item.kind === 'wall' ? h0 - 52 : item.kind === 'larder' ? h : Math.max(h0, h1) + (item.kind === 'drawers' ? 34 : 52)
+      const half = Math.min(90, width * 0.16)
+      const middle = tall ? Math.max(half + 20, Math.min(width - half - 20, s)) : s
+      if (item.kind === 'larder') bar([at(s, h0), at(s, h1)], 24)
+      else bar([at(middle - half, edge), at(middle + half, edge)], 24)
+    }
+  }
   if (item.kind === 'drawers') {
     for (const part of [0.4, 0.72]) stroke([at(0, plinth + (z1 - plinth) * part), at(width, plinth + (z1 - plinth) * part)])
     for (const part of [0.34, 0.66, 0.93]) pull(width * 0.38, width * 0.62, plinth + (z1 - plinth) * part, plinth + (z1 - plinth) * part)
@@ -528,7 +614,6 @@ function fronts(shapes: Shape[], handle: string | null, item: Item, width: numbe
 export function wallDrawing(scene: Scene, index: number, options: { sheet?: keyof typeof SHEETS } = {}): Drawing {
   const { room, items, market } = scene
   const look = SHEETS[options.sheet ?? 'paper']
-  const palette = colours(scene.finish)
   const spec = catalogue(market)
   const w = walls(room)[index]!
   const unit = Math.max(w.length, room.height * 1.3) / 100
@@ -539,7 +624,10 @@ export function wallDrawing(scene: Scene, index: number, options: { sheet?: keyo
 
   box(0, w.length, 0, room.height, '#ece7dc', look.ink, unit * 0.3)
   const here = items.filter((i) => i.wall === index)
-  for (const i of here) if (spec[i.kind].worktop) box(i.offset, i.offset + i.width, spec.base.height, spec.wall.z, palette.splashback, palette.splashback, 4, { slot: 'splashback' })
+  for (const i of here) {
+    const { splashback } = paintOf(scene, i)
+    if (splashback) box(...splashSpan(scene, i), spec.base.height, spec.wall.z, splashback.color, splashback.color, 4, { id: i.id, slot: 'splashback' })
+  }
   for (const o of openingsOn(room, index)) {
     const picked = scene.selected === o.id
     const line = picked ? CLAY : INK
@@ -556,16 +644,15 @@ export function wallDrawing(scene: Scene, index: number, options: { sheet?: keyo
     }
   }
   for (const item of [...here].sort((a, b) => spec[a.kind].z - spec[b.kind].z)) {
-    const { z, height, worktop } = specOf(market, item)
+    const { z, height } = specOf(market, item)
     const chosen = item.id === scene.selected
     const [s0, s1, top] = [item.offset, item.offset + item.width, z + height]
-    const slab = worktop ? 40 : 0
-    const { body, slot } = bodyOf(item.kind, market, palette)
+    const { slab, body, slot, top: surface, topSlot, handle } = paintOf(scene, item)
     const line = chosen ? CLAY : contrast(body)
     const sw = chosen ? 16 : 5
     box(s0, s1, z, top - slab, body, line, sw, { id: item.id, slot: slot ?? undefined })
-    if (slab) box(s0, s1, top - slab, top, palette.worktop, line, sw, { id: item.id, slot: 'worktop' })
-    fronts(shapes, palette.handle(body), item, item.width, z, top - slab, (s, h) => at(s0 + s, h), line)
+    if (slab) box(s0, s1, top - slab, top, surface, line, sw, { id: item.id, slot: topSlot ?? undefined })
+    fronts(shapes, handle, item, item.width, z, top - slab, (s, h) => at(s0 + s, h), line)
   }
   // Cabinets on the next walls reach into the corners. Seen end on, they are outlines.
   for (const item of items) {
@@ -609,6 +696,142 @@ export function wallDrawing(scene: Scene, index: number, options: { sheet?: keyo
   })
   const pad = unit * 3
   return { shapes, box: { x: -pad, y: -room.height - unit * 8, width: w.length + pad + unit * 8, height: room.height + unit * 21 } }
+}
+
+const mix = (a: Point, b: Point, k: number): Point => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k })
+/** Each door or drawer stack has a grain of its own, as parts of the front. */
+const panels = (item: Item, width: number): (readonly [number, number])[] => {
+  const doors = item.kind === 'drawers' || item.kind === 'dishwasher' ? 1 : Math.max(1, Math.round(width / 480))
+  return Array.from({ length: doors }, (_, i) => [i / doors, (i + 1) / doors] as const)
+}
+/** The same small irregularities every time, so a picture never flickers. */
+function random(seed: string) {
+  let h = 2166136261
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822519) + 1
+    return ((h ^ (h >>> 13)) >>> 0) / 4294967296
+  }
+}
+/** Wood grain or stone veins on a face. An impression of the material, drawn by hand rather than copied from its maker. */
+function texture(shapes: Shape[], material: Decor, [a, b, c, d]: Point[], seed: string, lying = false) {
+  const next = random(seed)
+  const at = (u: number, v: number) => mix(mix(a!, b!, u), mix(d!, c!, u), v)
+  const line = (pts: Point[], sw: number, stroke: string, opacity: number) => shapes.push({ t: 'poly', pts, open: true, stroke, sw, opacity })
+  if (material.type === 'Wood') {
+    const n = lying ? 7 : 8
+    for (let i = 1; i < n; i++) {
+      const at0 = (i + (next() - 0.5) * 0.7) / n
+      const [bend, phase, from, to] = [0.006 + next() * 0.012, next() * 6, next() < 0.3 ? next() * 0.5 : 0, next() < 0.3 ? 0.5 + next() * 0.5 : 1]
+      const pts = Array.from({ length: 7 }, (_, k) => { const v = from + ((to - from) * k) / 6; const u = Math.max(0.01, Math.min(0.99, at0 + Math.sin(phase + v * 5) * bend)); return lying ? at(v, u) : at(u, v) })
+      line(pts, 3 + next() * 4, shade(material.color, 0.72), 0.3 + next() * 0.25)
+    }
+  } else if (material.type === 'Stone and metal') {
+    for (let i = 0; i < 3; i++) {
+      // A vein crosses the slab in one lazy diagonal, a little unsteady on the way.
+      const [from, to, phase] = [0.1 + i * 0.3 + (next() - 0.5) * 0.2, 0.1 + i * 0.3 + (next() - 0.2) * 0.5, next() * 6]
+      const pts = Array.from({ length: 13 }, (_, k) => { const u = k / 12; const v = from + (to - from) * u + Math.sin(phase + u * 7) * 0.035 + Math.sin(phase * 2 + u * 17) * 0.012; return at(u, Math.max(0, Math.min(1, v))) })
+      line(i ? pts.slice(0, 7 + Math.floor(next() * 6)) : pts, 3 + next() * 5, shade(material.color, 0.8), 0.25 + next() * 0.25)
+    }
+  }
+}
+/** A piece of a material on its own. */
+export function swatchDrawing(material: Decor, width: number, height: number): Drawing {
+  const box = { x: 0, y: 0, width, height }
+  const at = (x: number, y: number) => ({ x, y })
+  const shapes: Shape[] = [{ t: 'poly', pts: [at(0, 0), at(width, 0), at(width, height), at(0, height)], fill: material.color }]
+  const n = Math.max(1, Math.round(width / 420))
+  for (let i = 0; i < n; i++) texture(shapes, material, [at((width * i) / n, 0), at((width * (i + 1)) / n, 0), at((width * (i + 1)) / n, height), at((width * i) / n, height)], `${material.id}${i}`)
+  return { shapes, box }
+}
+/** A simple sketch of what a fitting does. Not a picture of the product. */
+export function fittingDrawing(kind: 'drawers' | 'hinges' | 'lift'): Drawing {
+  const at = (x: number, y: number) => ({ x, y })
+  const metal = '#a3a69f'
+  const wood = '#d9cdb8'
+  const poly = (pts: Point[], fill: string, sw = 5): Shape => ({ t: 'poly', pts, fill, stroke: INK, sw })
+  const line = (pts: Point[], sw: number, stroke = metal): Shape => ({ t: 'poly', pts, open: true, stroke, sw })
+  const box = { x: 0, y: 0, width: 600, height: 440 }
+  if (kind === 'drawers') return { box, shapes: [
+    poly([at(210, 60), at(520, 60), at(520, 330), at(210, 330)], '#efe9dc'), poly([at(235, 150), at(495, 150), at(495, 260), at(235, 260)], '#c8bfa9'),
+    line([at(495, 262), at(345, 372)], 16), line([at(235, 262), at(85, 372)], 16),
+    poly([at(235, 178), at(495, 178), at(345, 288), at(85, 288)], wood), poly([at(495, 178), at(495, 255), at(345, 365), at(345, 288)], shade(wood, 0.85)), poly([at(65, 268), at(365, 268), at(365, 392), at(65, 392)], '#c3a172'), line([at(175, 315), at(255, 315)], 14, INK),
+  ] }
+  if (kind === 'hinges') return { box, shapes: [
+    poly([at(60, 40), at(130, 40), at(130, 400), at(60, 400)], '#efe9dc'), poly([at(300, 40), at(540, 40), at(540, 400), at(300, 400)], '#c3a172'),
+    poly(ring(at(390, 220), 72), metal), poly(ring(at(390, 220), 50), shade(metal, 0.8), 3), poly([at(130, 185), at(330, 200), at(330, 240), at(130, 255)], metal), poly([at(112, 150), at(170, 150), at(170, 290), at(112, 290)], shade(metal, 0.92)),
+    ...[175, 265].map((y) => poly(ring(at(141, y), 11), shade(metal, 0.6), 3)),
+  ] }
+  return { box, shapes: [
+    poly([at(70, 130), at(250, 130), at(250, 390), at(70, 390)], '#efe9dc'), poly([at(70, 130), at(250, 130), at(250, 146), at(70, 146)], wood),
+    line([at(120, 260), at(230, 210), at(330, 120)], 16), poly(ring(at(120, 260), 30), metal), poly([at(252, 118), at(500, 20), at(507, 37), at(259, 135)], '#c3a172'), line([at(420, 330), at(470, 250), at(480, 160)], 6, CLAY), line([at(458, 182), at(480, 156), at(500, 184)], 6, CLAY),
+  ] }
+}
+type Spot = (s: number, t: number, h: number) => Point
+/** A tall mixer tap behind the sink. */
+function tap(shapes: Shape[], metal: string, at: Spot) {
+  const neck = [at(0, 60, 0), at(0, 60, 260), at(0, 80, 320), at(0, 130, 350), at(0, 190, 340), at(0, 220, 290), at(0, 220, 230)]
+  shapes.push({ t: 'poly', pts: neck, open: true, stroke: shade(metal, 0.6), sw: 30, part: 'tap' }, { t: 'poly', pts: neck, open: true, stroke: metal, sw: 20, part: 'tap' }, { t: 'poly', pts: [at(20, 60, 90), at(75, 60, 120)], open: true, stroke: metal, sw: 14, part: 'tap' })
+}
+/** A vase of leaves and a bowl on the worktop. */
+function still(shapes: Shape[], at: Spot) {
+  const [s, t] = [-90, 190]
+  for (const [ds, h] of [[-120, 330], [-60, 420], [10, 450], [70, 400], [120, 310]] as const) {
+    const [root, tip] = [at(s, t, 150), at(s + ds, t, h)]
+    const n = { x: -(tip.y - root.y) * 0.13, y: (tip.x - root.x) * 0.13 }
+    const middle = mix(root, tip, 0.62)
+    shapes.push({ t: 'poly', pts: [root, { x: middle.x + n.x, y: middle.y + n.y }, tip, { x: middle.x - n.x, y: middle.y - n.y }], fill: '#6d7f52', stroke: '#45532f', sw: 4 })
+  }
+  shapes.push({ t: 'poly', pts: [at(s - 38, t, 0), at(s + 38, t, 0), at(s + 52, t, 90), at(s + 26, t, 175), at(s - 26, t, 175), at(s - 52, t, 90)], fill: '#cfa27e', stroke: INK, sw: 4 })
+  shapes.push({ t: 'poly', pts: [at(60, 330, 0), at(150, 330, 0), at(200, 330, 75), at(10, 330, 75)], fill: '#f4efe2', stroke: INK, sw: 4 })
+}
+/** The outline round a set of points. */
+function hull(points: Point[]): Point[] {
+  const sorted = [...points].sort((p, q) => p.x - q.x || p.y - q.y)
+  const half = (list: Point[]) => {
+    const out: Point[] = []
+    for (const p of list) {
+      while (out.length > 1 && (out.at(-1)!.x - out.at(-2)!.x) * (p.y - out.at(-2)!.y) - (out.at(-1)!.y - out.at(-2)!.y) * (p.x - out.at(-2)!.x) <= 0) out.pop()
+      out.push(p)
+    }
+    return out.slice(0, -1)
+  }
+  return [...half(sorted), ...half(sorted.reverse())]
+}
+
+export type Mark = Slot | 'pull' | 'tap'
+/** Where each material is best seen in a picture: a point on it that nothing covers. */
+export function callouts(drawing: Drawing): { key: Mark; at: Point }[] {
+  const polys = drawing.shapes.filter((s): s is Poly => s.t === 'poly')
+  const best = new Map<Mark, { at: Point; size: number }>()
+  const offer = (key: Mark, at: Point, size: number) => { if (size > (best.get(key)?.size ?? 0)) best.set(key, { at, size }) }
+  for (const s of polys) {
+    const { minX, minY, width, depth } = bounds(s.pts)
+    const at = { x: minX + width / 2, y: minY + depth / 2 }
+    if (s.part) {
+      if (s.part === 'tap' || hit(drawing, at)?.id === s.id) offer(s.part, at, width + depth)
+      continue
+    }
+    if (!s.slot || s.open || s.pts.length !== 4 || s.opacity !== undefined) continue
+    const area = Math.abs(s.pts.reduce((sum, p, i) => { const q = s.pts[(i + 1) % 4]!; return sum + p.x * q.y - p.y * q.x }, 0)) / 2
+    for (const [u, v] of [[0.5, 0.5], [0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]] as const) {
+      const p = mix(mix(s.pts[0]!, s.pts[1]!, u), mix(s.pts[3]!, s.pts[2]!, u), v)
+      const on = hit(drawing, p)
+      if (on?.slot === s.slot && on.id === s.id) { offer(s.slot, p, area); break }
+    }
+  }
+  return [...best].map(([key, { at }]) => ({ key, at }))
+}
+/** Part of a picture, near one point. Shapes outside it are left out. */
+export function closeUp({ shapes }: Drawing, at: Point, width: number, height: number): Drawing {
+  const box = { x: at.x - width / 2, y: at.y - height / 2, width, height }
+  // A little more than the frame, since the picture may be shown in a wider one.
+  const near = (s: Shape) => {
+    if (s.t === 'text') return false
+    const b = bounds(s.pts)
+    return b.minX < box.x + width * 1.5 && b.minX + b.width > box.x - width / 2 && b.minY < box.y + height * 1.5 && b.minY + b.depth > box.y - height / 2
+  }
+  return { shapes: shapes.filter(near), box }
 }
 
 /** Walls worth drawing, fullest first. An empty kitchen still shows its first solid wall. */
@@ -692,7 +915,7 @@ export function luminance(hex: string) {
   return [1, 3, 5].reduce((sum, i, n) => sum + parseInt(hex.slice(i, i + 2), 16) * [0.3, 0.59, 0.11][n]!, 0)
 }
 
-const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+export const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const n = (v: number) => String(Math.round(v * 10) / 10)
 
 /** A shape and its holes as one path, to fill by the even-odd rule. */

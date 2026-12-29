@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { bestTurn, cropped, planDrawing, spaceDrawing } from '../../core/drawing'
 import { checks, worktopLength, type Design } from '../../core/layout'
-import { decorLabel, finishName, materials } from '../../core/materials'
+import { finishName, labelOf, materialOf, materials } from '../../core/materials'
 import { decisions } from '../../core/progress'
 import { contactErrors, quoteText, schedule, type Contact } from '../../core/quote'
 import { formatLength, formatWidth, MARKETS } from '../../core/units'
@@ -73,13 +73,13 @@ function Quote({ design }: { design: Design }) {
         <View style={{ height: 250 }}><DrawingView drawing={view === 'plan' ? plan : space} label={view === 'plan' ? 'Your floor plan' : 'Your kitchen in 3D'} /></View>
         <Choice light label="Picture" value={view} onChange={setView} options={[{ value: 'space', label: '3D' }, { value: 'plan', label: 'Plan' }]} />
       </View>
-      {room.source === 'sample' ? <Notice>This is the sample room, not your kitchen. Scan or measure your own room for a real quote.</Notice> : null}
+      {room.source === 'sample' ? <Notice>{room.existing.length ? 'This is the sample room, not your kitchen. Scan or measure your own room for a real quote.' : 'This room still has the sizes it started with. Enter your own wall lengths for a real quote.'}</Notice> : null}
       {mustFix ? <Notice>{mustFix === 1 ? 'One item does' : `${mustFix} items do`} not fit the room. You can send it as it is and we will adjust the layout.</Notice> : null}
       <Group title="Your design">
         {items.length ? <Row name="Cabinets and appliances" value={String(items.length)} end={shown === 'items' ? 'down' : 'next'} onPress={() => setShown(shown === 'items' ? null : 'items')} /> : <Row name="No cabinets yet" note="You can still send the room and ask us to design it." />}
         {shown === 'items' ? list.map((r) => <Row key={r.name + r.width + (r.size ?? '')} name={r.name} note={[formatWidth(r.width, market), r.size].filter(Boolean).join(', ')} value={String(r.count)} />) : null}
         {items.length ? <Row name="Materials" value={finishName(design.finish)} end={shown === 'materials' ? 'down' : 'next'} onPress={() => setShown(shown === 'materials' ? null : 'materials')} /> : null}
-        {shown === 'materials' ? needs.boards.map((b) => <Row key={b.use} name={b.use} note={`Egger ${decorLabel(b.id)}`} value={`${b.area.toFixed(1)} m²`} />) : null}
+        {shown === 'materials' ? needs.boards.map((b) => <Row key={`${b.use}${b.value}`} name={b.use} note={labelOf(materialOf(design.finish, b.id))} value={`${b.area.toFixed(1)} m²`} />) : null}
         {shown === 'materials' ? needs.fittings.map((f) => <Row key={f.name} name={f.name} value={`${f.count}${f.unit}`} />) : null}
         {items.length ? <Row name={open ? `${open} of ${choices.length} choices not confirmed yet` : 'All choices confirmed'} note={open ? 'You can still ask for a quote.' : undefined} onPress={() => router.push({ pathname: '/board/[id]', params: { id: design.id } })} /> : null}
         <Row name="Worktop" value={formatLength(worktopLength(market, items), market)} />

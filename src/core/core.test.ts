@@ -209,7 +209,8 @@ describe('quote', () => {
     expect(text).not.toMatch(/[₦$]/)
   })
   it('says so when the room is only the sample', () => {
-    expect(quoteText({ ...design, room: { ...room, source: 'sample' } }, contact)).toContain('not a real kitchen')
+    expect(quoteText({ ...design, room: { ...room, source: 'sample' } }, contact)).toContain(room.existing.length ? 'not a real kitchen' : 'room not measured yet')
+    expect(quoteText({ ...design, room: { ...room, source: 'sample', existing: [] } }, contact)).toContain('room not measured yet')
   })
   it('checks contact details', () => {
     expect(contactErrors(contact)).toEqual({})
@@ -357,14 +358,14 @@ describe('materials', () => {
       for (const f of x.families) expect(FAMILIES[f]).toBeDefined()
     }
     for (const p of PRESETS) for (const slot of SLOT_KEYS) expect(slotDecors(slot, false).map((x) => x.id)).toContain(p[slot])
-    for (const slot of SLOT_KEYS) for (const x of slotDecors(slot)) expect(sourceOf(slot, x.id)).toMatch(/^Egger .+, PDF p\. \d+$/)
+    for (const slot of SLOT_KEYS) for (const x of slotDecors(slot)) expect(sourceOf(slot, x.id)).toMatch(/^(Egger|Freedom) .+, PDF p\. \d+$/)
     expect([sourceOf('upper', 'H3303:ST10'), sourceOf('worktop', 'H3303:ST10')]).toEqual(['Egger Decorative Collection 26+, PDF p. 77', 'Egger Worktops 26+, PDF p. 12'])
     expect(decorPage(decor('H1113:ST10'))).toBe('https://www.egger.com/en/furniture-interior-design/decors/H1113_10')
     expect(decorPage(decor('U604:PM'))).toBeNull()
   })
   it('only offers boards in the forms Egger makes them', () => {
     const ids = (slot: Slot, all?: boolean) => slotDecors(slot, all).map((x) => x.id)
-    expect([ids('worktop', false).length, ids('worktop').length, ids('splashback').length]).toEqual([8, 85, 85])
+    expect([ids('worktop', false).length, ids('worktop').length, ids('splashback').length]).toEqual([8, 85 + 32, 85])
     expect(ids('lower')).not.toContain('F205:ST9')
     expect(ids('upper', false)).toHaveLength(23)
     expect(familiesFor('worktop', 'H1180:ST37').map(familyLabel)).toEqual(['Feelwood square edged worktop, 38 mm'])

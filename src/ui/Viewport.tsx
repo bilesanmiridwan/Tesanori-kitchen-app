@@ -5,6 +5,7 @@ import { alignments } from '../core/align'
 import { dims, direction, drag, drawWall, find, flip, grab, grabMiddle, nudge, nudgeStep, pickOnPlan, setDim, whyNot, type Choices, type Dim, type Grab, type Plan } from '../core/edit'
 import { alignLines, arrow, guides, hit, joinMark, planDrawing, spaceDrawing, wallDrawing, wallMark, type Scene } from '../core/drawing'
 import { carryItems } from '../core/layout'
+import type { Paint } from '../core/assign'
 import type { Finish, Slot } from '../core/materials'
 import { backOf, joinedTo, moveWall, OPENING_NAMES, openingsOn, wallName, walls, type Point, type Room } from '../core/room'
 import { formatLength, type Market } from '../core/units'
@@ -21,6 +22,8 @@ export interface Tapped {
 interface Props {
   editor: Editor
   finish: Finish
+  /** Finishes being tried out. Shown in place of the saved ones, and nothing moves until they are used or dropped. */
+  trial?: Paint | null
   mode: Mode
   /** The wall shown when `mode` is "wall". */
   wall?: number
@@ -51,8 +54,9 @@ type Gesture =
  * The drawing people work on: plan, 3D or one wall. Tap to select, drag what is selected, type its distances.
  * All three read and change the same room, through a lens that maps the picture to real millimetres.
  */
-export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView, onTap, existing, onResize, dock }: Props) {
+export function Viewport({ editor, finish: kept, trial, mode, wall = 0, view = STILL, onView, onTap, existing, onResize, dock }: Props) {
   const { market, draft, saved } = editor
+  const finish = trial?.finish ?? kept
   const [size, setSize] = useState({ width: 1, height: 1 })
   const [cameras, setCameras] = useState<Partial<Record<Mode, Camera>>>({})
   const [live, setLive] = useState<{ plan: Plan; id: string } | null>(null)
@@ -64,7 +68,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
 
   const camera = cameras[mode] ?? START
   const setCamera = (change: (c: Camera) => Camera) => setCameras((all) => ({ ...all, [mode]: change(all[mode] ?? START) }))
-  const plan = useMemo<Plan>(() => (pushed ? { room: pushed.room, items: carryItems(saved.items, saved.room, pushed.room) } : (live?.plan ?? draft?.plan ?? saved)), [pushed, live, draft, saved])
+  const plan = useMemo<Plan>(() => (pushed ? { room: pushed.room, items: carryItems(saved.items, saved.room, pushed.room) } : trial ? { room: saved.room, items: trial.items } : (live?.plan ?? draft?.plan ?? saved)), [pushed, live, draft, saved, trial])
   const active = draft ? (find(draft.plan, draft.id) ? draft.id : null) : editor.selected
   const wrong = useMemo(() => active !== null && whyNot(plan, market, active) !== null, [active, plan, market])
   const scene = useMemo<Scene>(() => ({ ...plan, market, finish, selected: active, wrong }), [plan, market, finish, active, wrong])
@@ -76,7 +80,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
   }, [scene, mode, existing, face, view, pushed])
   const shot = useMemo(() => frame(picture.box, size, camera), [picture.box, size, camera])
   const choices = measured.id === active ? measured.choices : undefined
-  const measures = useMemo(() => (active && !pushed ? dims(plan, market, active, lens, choices) : []), [active, pushed, plan, market, lens, choices])
+  const measures = useMemo(() => (active && !pushed && !trial ? dims(plan, market, active, lens, choices) : []), [active, pushed, trial, plan, market, lens, choices])
   // Shown while something is being placed or dragged, not all the time.
   const moving = !!draft || !!live
   const lined = useMemo(() => (moving && active && !wrong ? alignments(plan, market, active) : []), [moving, active, wrong, plan, market])
@@ -109,6 +113,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
 
   const begin = (screen: Point): Gesture | null => {
     const q = shot.toPicture(screen)
+    if (trial) return mode === 'space' ? { kind: 'turn', view } : camera.zoom > 1 ? { kind: 'pan', camera } : null
     if (draft?.what === 'wall') {
       // Near an end of the wall just drawn, carry on from there. Anywhere else starts again.
       const end = draft.line?.findIndex((p) => {
@@ -133,7 +138,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
       return held ? { kind: 'thing', held } : camera.zoom > 1 ? { kind: 'pan', camera } : null
     }
     // In 3D only what is already selected moves. Anything else turns the view, as before.
-    const held = found?.id && found.id === editor.selected ? grab(plan, market, found.id, lens, q) : null
+    const held = found?.id && found.id === editor.selected && found.slot !== 'splashback' ? grab(plan, market, found.id, lens, q) : null
     return held ? { kind: 'thing', held } : mode === 'space' ? { kind: 'turn', view } : camera.zoom > 1 ? { kind: 'pan', camera } : null
   }
   const carry = (gesture: Gesture, screen: Point, by: Point) => {
@@ -166,7 +171,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
       else editor.commit(live.plan)
     }
     setLive(null)
-    if (!was || was.moved || was.gesture?.kind === 'pinch' || mode === 'plan') return
+    if (!was || was.moved || was.gesture?.kind === 'pinch' || mode === 'plan' || trial) return
     if (!draft) onTap?.(under(was.at))
     else if (was.gesture?.kind === 'turn') {
       const held = grabMiddle(plan, market, draft.id, lens, shot.toPicture(was.at))
@@ -192,6 +197,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     const target = e.target as HTMLElement | null
     if (e.ctrlKey || e.metaKey || e.altKey || target?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"], [aria-modal="true"]')) return
+    if (trial) return
     if (e.key === 'Escape') {
       if (draft) editor.cancel()
       else editor.select(null)
@@ -302,7 +308,7 @@ export function Viewport({ editor, finish, mode, wall = 0, view = STILL, onView,
           if (was.gesture?.kind === 'pinch') return
           const by = { x: e.nativeEvent.pageX - was.page.x, y: e.nativeEvent.pageY - was.page.y }
           if (!was.moved && Math.hypot(by.x, by.y) < 6) return
-          if (!was.moved && was.gesture?.kind === 'turn' && !draft) onTap?.(null)
+          if (!was.moved && was.gesture?.kind === 'turn' && !draft && !trial) onTap?.(null)
           was.moved = true
           if (was.gesture) carry(was.gesture, { x: was.at.x + by.x, y: was.at.y + by.y }, by)
         }}

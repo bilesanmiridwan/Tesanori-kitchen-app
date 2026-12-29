@@ -1,6 +1,8 @@
 import { catalogue } from './catalog'
 import { checks, worktopLength, type Design } from './layout'
-import { decorLabel, familyLabel, finishName, fittings, materials, SLOTS, slotsIn, sourceOf, WORKTOP_LENGTH } from './materials'
+import { ownGroups, whereIs } from './assign'
+import { applicationOf, checkFit, fitLine } from './hardware'
+import { CATEGORIES, choice, finishName, fittings, isPart, labelOf, materialOf, materials, PARTS, SLOTS, slotsIn, sourceOf, valueLabel, WORKTOP_LENGTH, type Fitting } from './materials'
 import { decisions } from './progress'
 import { areas, HANDLES, hostOf, joinedTo, wallName, walls, wallsInside } from './room'
 import { formatArea, formatLength, formatWidth, MARKETS } from './units'
@@ -63,8 +65,9 @@ export function specText(design: Design): string {
   const spec = catalogue(market)
   const { finish } = design
   const needs = materials(design)
+  const link = (id: string) => { const at = finish.customs?.find((c) => c.id === id)?.link; return at ? `, ${at}` : '' }
   const open = decisions(design).filter((d) => !d.sure).map((d) => d.label.toLowerCase())
-  const source = { scan: 'iPhone scan, checked by the customer', measured: 'Measured by the customer', sample: 'SAMPLE ROOM (not a real kitchen)' }[room.source]
+  const source = { scan: 'iPhone scan, checked by the customer', measured: 'Measured by the customer', sample: design.room.existing.length ? 'SAMPLE ROOM (not a real kitchen)' : 'TESANORI LAYOUT (room not measured yet)' }[room.source]
   const sides = walls(room)
   return [
     `ROOM (${source})`,
@@ -86,13 +89,15 @@ export function specText(design: Design): string {
       ? `${spec[i.kind].name} ${formatWidth(i.width, market)}: centre ${len(i.x)} across, ${len(i.y)} down${i.turned ? ', turned' : ''}`
       : `${wallName(i.wall, room)}, ${len(i.offset)}: ${spec[i.kind].name} ${formatWidth(i.width, market)}`),
     '',
-    `FINISHES: ${finishName(finish)} (Egger)`,
-    ...slotsIn(design.items).map((s) => `${SLOTS[s]}: ${decorLabel(finish[s])}. ${familyLabel(finish.made[s])}. ${sourceOf(s, finish[s])}`),
-    `Opening: ${finish.opening === 'push' ? 'push to open, no handles (Blum TIP-ON)' : 'handles, to be chosen'}`,
-    ...(design.items.length ? ['', 'BLUM FITTINGS (configurator web code, page in the 2024/2025 catalogue PDF)', ...fittings(design).map((f) => `${f.use}: ${f.name}, ${f.code ? `${f.code[0]}, p. ${f.code[1]}` : 'TIP-ON version to be confirmed'}`), 'Needed before parts are confirmed: front weight and thickness, door overlay, drawer length and load', ''] : []),
+    `FINISHES: ${finishName(finish)}`,
+    ...slotsIn(design.items).map((s) => { const v = valueLabel(finish, s === 'worktop' || s === 'splashback' ? s : 'front', choice(finish, s)); return `${SLOTS[s]}: ${v.name}, ${v.note}${v.note.startsWith('Your own') ? link(finish[s]) : `. ${sourceOf(s, finish[s])}`}` }),
+    ...ownGroups(market, design.items).map((g) => { const v = valueLabel(finish, g.part, g.value); return `${PARTS[g.part]} for ${whereIs(design, g.items)}: ${v.name}, ${v.note}${link(g.value.split(' ')[0]!)}` }),
+    ...(finish.customs ?? []).filter((c) => !isPart(c.category)).map((c) => `${CATEGORIES[c.category]}: ${c.name}, chosen by the customer${link(c.id)}`),
+    `Opening: ${finish.opening === 'push' ? 'push to open, no handles (Blum TIP-ON)' : finish.pull ? `handles, ${valueLabel(finish, 'pull', finish.pull).name}` : 'handles, to be chosen'}`,
+    ...(design.items.length ? ['', 'BLUM FITTINGS (configurator web code, page in the 2024/2025 catalogue PDF)', ...fittings(design).map((f) => { const kind = ({ Drawers: 'drawers', 'Door hinges': 'hinges', 'Wall cabinet lifts': 'lift' } as Record<string, Fitting>)[f.use]!; const app = checkFit(design, kind) && applicationOf(finish, kind); return `${f.use}: ${f.name}, ${app ? `${app.code}, p. ${app.order}. ${fitLine(design, kind)}` : 'TIP-ON version to be confirmed'}` }), ''] : []),
     'Availability: not checked with the supplier yet, for boards and fittings',
     open.length ? `Still open: ${open.join(', ')}` : 'All choices confirmed by the customer',
-    ...(design.items.length ? ['', 'MATERIALS (estimate, before cutting waste)', ...needs.boards.map((b) => `${b.use}: ${b.area.toFixed(1)} m² of ${decorLabel(b.id)}`), ...needs.fittings.map((f) => `${f.name}: ${f.count}${f.unit}`)] : []),
+    ...(design.items.length ? ['', 'MATERIALS (estimate, before cutting waste)', ...needs.boards.map((b) => `${b.use}: ${b.area.toFixed(1)} m² of ${labelOf(materialOf(finish, b.id))}`), ...needs.fittings.map((f) => `${f.name}: ${f.count}${f.unit}`)] : []),
     ...(checks(room, market, design.items).length ? ['', 'PLANNING NOTES', ...checks(room, market, design.items).map((c) => c.text)] : []),
     '',
     'Sizes are for planning. A site measure is needed before anything is made.',

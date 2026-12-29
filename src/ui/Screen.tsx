@@ -168,19 +168,21 @@ function Toast({ text, onDone }: { text: string; onDone?: () => void }) {
 }
 
 /** A pushed screen with a form. The footer stays under the thumb. */
-export function Page({ title, footer, children }: { title: string; footer?: ReactNode; children: ReactNode }) {
+export function Page({ title, footer, view, children }: { title: string; footer?: ReactNode; /** Which part of the page is on. A new one starts at the top. */ view?: string; children: ReactNode }) {
   const inset = useSafeAreaInsets()
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  useEffect(() => scroll.current?.scrollTo({ y: 0, animated: false }), [view])
   return (
     <KeyboardAvoidingView behavior={pad} style={{ flex: 1, backgroundColor: C.paper, paddingTop: inset.top }}>
       <StatusBar style="dark" />
       <TopBar title={title} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center', padding: 16, paddingTop: 6, paddingBottom: 32, gap: 24 }}>{children}</ScrollView>
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center', padding: 16, paddingTop: 6, paddingBottom: 32, gap: 24 }}>{children}</ScrollView>
       {footer ? <View style={{ borderTopWidth: 1, borderColor: C.stone, padding: 12, paddingBottom: Math.max(12, inset.bottom) }}><View style={{ width: '100%', maxWidth: 616, alignSelf: 'center', gap: 10 }}>{footer}</View></View> : null}
     </KeyboardAvoidingView>
   )
 }
 
-/** One of the three main tabs, with a large title that scrolls away. */
+/** One of the main tabs, with a large title that scrolls away. */
 export function TabPage({ title, end, children }: { title: string; end?: ReactNode; children: ReactNode }) {
   const inset = useSafeAreaInsets()
   return (
@@ -198,6 +200,7 @@ export function TabPage({ title, end, children }: { title: string; end?: ReactNo
 /** A small sheet over the current screen, for a short list of actions. */
 export function Popup({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {
   const inset = useSafeAreaInsets()
+  const { height } = useWindowDimensions()
   // On the web a fade-out never ends if the next screen covers this one first, so take it away at once.
   if (Platform.OS === 'web' && !open) return null
   return (
@@ -206,7 +209,7 @@ export function Popup({ title, open, onClose, children }: { title: string; open:
         <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={onClose} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(20,31,20,0.55)' }} />
         <View style={{ width: '100%', maxWidth: 560, backgroundColor: C.paper, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 16, paddingBottom: Math.max(20, inset.bottom + 8), gap: 16 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 4 }}><Title level={2}>{title}</Title><IconButton icon="close" label="Close" onPress={onClose} /></View>
-          {children}
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: height * 0.7, flexGrow: 0 }} contentContainerStyle={{ gap: 16, paddingBottom: 4 }}>{children}</ScrollView>
         </View>
       </KeyboardAvoidingView>
     </Modal>
