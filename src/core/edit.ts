@@ -1,5 +1,5 @@
 import { catalogue, type ItemKind } from './catalog'
-import { addItem, dragItem, footprint, gaps, problem, setGap, type Item, type Side } from './layout'
+import { addItem, dragItem, footprint, gaps, lineUpAlong, marks, problem, setGap, type Item, type Side } from './layout'
 import {
   addOpening, addPartition, distanceToSegment, hostOf, insideOutline, joinedTo, MIN_WALL, movePartition, nextId, OPENING_NAMES, OPENING_SIZES, openingsOn, overlaps, partitionProblem,
   setPartitionLength, slab, slideOpening, snapEnd, spanFor, spans, updateOpening, WALL_THICKNESS, wallDistance, wallName, walls, wallsInside, type Opening, type OpeningKind, type Partition, type Point, type Room, type Wall,
@@ -124,7 +124,9 @@ export function drag(held: Grab, market: Market, lens: Lens, q: Point, free = fa
     // A wall seen edge on gives no position, so use the floor under the finger.
     const p = lens.onFloor(q)
     const s = at?.s ?? (p.x - target.a.x) * target.d.x + (p.y - target.a.y) * target.d.y
-    const next = slideOpening(room, id, target.index, grid(s + (same ? held.along : -it.opening.width / 2), market))
+    const wanted = s + (same ? held.along : -it.opening.width / 2)
+    const lined = lineUpAlong(marks(room, market, items, target.index, id), it.opening.width, wanted, (at) => spans(room, target.index, id).some((x) => at >= x.from - 0.5 && at + it.opening.width <= x.to + 0.5))
+    const next = slideOpening(room, id, target.index, lined ?? grid(wanted, market))
     return next ? { room: next, items } : plan
   }
   if (it?.type === 'partition') {
@@ -176,11 +178,38 @@ export interface Dim {
   to: Point
   z: number
   editable: boolean
+  /** Other things this distance can be measured from, and the one in use. */
+  options?: { key: string; name: string }[]
+  chosen?: string
+  /** True when it runs to the middle of the thing and not to its edge. */
+  centre?: boolean
 }
+/** For each side, what a person chose to measure from, and whether to the middle. */
+export type Choices = Record<string, { ref?: string; centre?: boolean }>
 const LENGTH = 'length'
 
+/** One side of an opening: the reference, what it is measured to, and the offsets the opening may take. */
+function openingSide(plan: Plan, market: Market, w: Wall, id: string, side: 'left' | 'right', choice: Choices[string] = {}) {
+  const { room, items } = plan
+  const o = openingsOn(room, w.index).find((x) => x.id === id)!
+  const span = spans(room, w.index, id).find((s) => o.offset >= s.from - 1 && o.offset + o.width <= s.to + 1)
+  if (!span) return null
+  const left = side === 'left'
+  const centre = !!choice.centre
+  const part = centre ? o.width / 2 : left ? 0 : o.width
+  const p = o.offset + part
+  const list = [{ key: 'end', name: left ? span.start : span.end, s: left ? span.from : span.to }]
+  const add = (key: string, name: string, s: number) => { if ((left ? s <= p : s >= p) && !list.some((r) => r.key === key || r.name === name)) list.push({ key, name, s }) }
+  const wall = wallName(hostOf(room, w.index), room)
+  add('wall', `${left ? 'Left' : 'Right'} end of ${wall}`, left ? 0 : w.length)
+  add('middle', `Middle of ${wall}`, w.length / 2)
+  const edges = items.filter((i) => i.wall === w.index).flatMap((i) => [i.offset, i.offset + i.width].map((s) => ({ i, s }))).sort((a, b) => Math.abs(a.s - p) - Math.abs(b.s - p))
+  for (const { i, s } of edges) add(i.id, catalogue(market)[i.kind].name, s)
+  return { o, span, part, p, centre, list: list.slice(0, 6), ref: list.find((r) => r.key === choice.ref) ?? list[0]! }
+}
+
 /** Distances that place something, as this view shows them. */
-export function dims(plan: Plan, market: Market, id: string, lens: Lens): Dim[] {
+export function dims(plan: Plan, market: Market, id: string, lens: Lens, choices: Choices = {}): Dim[] {
   const { room, items } = plan
   const it = find(plan, id)
   if (it?.type === 'item') {
@@ -192,15 +221,11 @@ export function dims(plan: Plan, market: Market, id: string, lens: Lens): Dim[] 
   }
   if (it?.type === 'opening') {
     const w = seenFace(room, lens, it.opening.wall)
-    const o = openingsOn(room, w.index).find((x) => x.id === id)!
-    const span = spans(room, w.index, id).find((s) => o.offset >= s.from - 1 && o.offset + o.width <= s.to + 1)
-    if (!span) return []
     const at = (s: number) => ({ x: w.a.x + w.d.x * s, y: w.a.y + w.d.y * s })
-    const z = o.sill + o.height / 2
-    return [
-      { key: 'left', ref: span.start, size: Math.round(o.offset - span.from), from: at(span.from), to: at(o.offset), z, editable: true },
-      { key: 'right', ref: span.end, size: Math.round(span.to - o.offset - o.width), from: at(span.to), to: at(o.offset + o.width), z, editable: true },
-    ]
+    return (['left', 'right'] as const).flatMap((side) => {
+      const m = openingSide(plan, market, w, id, side, choices[side])
+      return m ? [{ key: side, ref: m.ref.name, size: Math.round(Math.abs(m.p - m.ref.s)), from: at(m.ref.s), to: at(m.p), z: m.o.sill + m.o.height / 2, editable: true, options: m.list.map(({ key, name }) => ({ key, name })), chosen: m.ref.key, centre: m.centre }] : []
+    })
   }
   if (it?.type === 'partition') {
     const { partition: p, wall: w } = it
@@ -229,7 +254,7 @@ function sideRoom(room: Room, w: Wall): Pick<Dim, 'key' | 'ref' | 'size' | 'from
 }
 
 /** Sets one of those distances exactly. Returns the changed plan, or the reason it cannot be done. */
-export function setDim(plan: Plan, market: Market, id: string, lens: Lens, key: string, size: number): Plan | string {
+export function setDim(plan: Plan, market: Market, id: string, lens: Lens, key: string, size: number, choices: Choices = {}): Plan | string {
   const { room, items } = plan
   const it = find(plan, id)
   const len = (mm: number) => formatLength(mm, market)
@@ -240,12 +265,20 @@ export function setDim(plan: Plan, market: Market, id: string, lens: Lens, key: 
   }
   if (it?.type === 'opening') {
     const w = seenFace(room, lens, it.opening.wall)
-    const o = openingsOn(room, w.index).find((x) => x.id === id)!
-    const span = spans(room, w.index, id).find((s) => o.offset >= s.from - 1 && o.offset + o.width <= s.to + 1)
-    if (!span) return `It does not fit on ${wallName(o.wall, room)}.`
-    const most = Math.floor(span.to - span.from - o.width)
-    if (size > most) return `Use ${len(0)} to ${len(most)}. Any more and the ${OPENING_NAMES[o.kind].toLowerCase()} runs past the ${(key === 'left' ? span.end : span.start).replace(/^[LRDWO](?=(eft|ight|oor|indow|pening))/, (c) => c.toLowerCase())}.`
-    const next = slideOpening(room, id, w.index, key === 'left' ? span.from + size : span.to - size - o.width)
+    const m = openingSide(plan, market, w, id, key === 'left' ? 'left' : 'right', choices[key])
+    if (!m) return `It does not fit on ${wallName(it.opening.wall, room)}.`
+    const { o, span, part, ref } = m
+    const way = key === 'left' ? 1 : -1
+    const sizeAt = (offset: number) => (offset + part - ref.s) * way
+    const [a, b] = [sizeAt(Math.ceil(span.from)), sizeAt(Math.floor(span.to - o.width))]
+    const [least, most] = [Math.max(0, Math.min(a, b)), Math.max(a, b)]
+    if (size > most + 0.5 || size < least - 0.5) {
+      // Past the far side when it is too much, past the near side when it is too little.
+      const stop = (size > most) === (key === 'left') ? span.end : span.start
+      const hits = / end of /.test(stop) ? `runs past the ${stop[0]!.toLowerCase()}${stop.slice(1)}` : /^Wall/.test(stop) ? `runs into ${stop}` : `overlaps the ${stop.toLowerCase()}`
+      return `Use ${len(Math.ceil(least))} to ${len(Math.floor(most))}. Any ${size > most ? 'more' : 'less'} and the ${OPENING_NAMES[o.kind].toLowerCase()} ${hits}.`
+    }
+    const next = slideOpening(room, id, w.index, Math.max(span.from, Math.min(span.to - o.width, ref.s + size * way - part)))
     return next ? { room: next, items } : 'It does not fit there.'
   }
   if (it?.type === 'partition') {
@@ -299,6 +332,16 @@ export function drawWall(plan: Plan, market: Market, from: Point, to: Point): Dr
   if (length < MIN_WALL) return { ...drawn, plan, reason: 'Draw a longer wall.' }
   const next = { room: addPartition(room, { id, a: a.point, b: b.point, thickness: WALL_THICKNESS }), items }
   return { ...drawn, plan: next, reason: whyNot(next, market, id) }
+}
+
+/** Which way a wall runs, in words, against the wall it starts from or else Wall A. */
+export function direction(room: Room, p: Partition): string {
+  const other = joinedTo(room, p, 'a') ?? walls(room)[0]!
+  const long = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y) || 1
+  const lean = Math.abs((p.b.x - p.a.x) * other.d.x + (p.b.y - p.a.y) * other.d.y) / long
+  const angle = Math.round((Math.acos(Math.min(1, lean)) * 180) / Math.PI)
+  const name = wallName(other.index, room)
+  return angle >= 89.5 ? `square to ${name}` : angle < 0.5 ? `parallel to ${name}` : `${angle}° to ${name}`
 }
 
 /** Turns a door's hinge side or swing round. Its size, wall and place stay as they are. */

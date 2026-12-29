@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { catalogue, type ItemKind } from '../../core/catalog'
+import { ADJUST, catalogue, specOf, type ItemKind } from '../../core/catalog'
 import { bestTurn, itemDrawing, wallsToShow } from '../../core/drawing'
 import { find } from '../../core/edit'
 import { checks, duplicateItem, problem, suggest, type Design, type Item } from '../../core/layout'
@@ -16,7 +16,7 @@ import { quarterTurn, spaceLens } from '../../core/view'
 import { Properties } from '../../ui/Properties'
 import { sameWall, Viewport, type Mode, type Tapped } from '../../ui/Viewport'
 import { DrawingView } from '../../ui/DrawingView'
-import { Body, Button, C, Chip, Choice, F, Group, IconButton, Notice, Row, styles, Title } from '../../ui/kit'
+import { Body, Button, C, Chip, Choice, F, Group, IconButton, LengthField, Notice, Row, styles, Title } from '../../ui/kit'
 import { Boards, Fittings, QuickBoards } from '../../ui/Finishes'
 import { Missing, Workspace, type Tool } from '../../ui/Screen'
 
@@ -141,7 +141,7 @@ function Editor({ design }: { design: Design }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Title level={2}>{spec[item.kind].name}</Title>
-              <Body tone="soft" size={13}>{item.wall === null ? 'Freestanding' : wallName(item.wall, room)}, {formatWidth(spec[item.kind].depth, market)} deep</Body>
+              <Body tone="soft" size={13}>{item.wall === null ? 'Freestanding' : wallName(item.wall, room)}, {formatWidth(specOf(market, item).depth, market)} deep</Body>
             </View>
             {item.wall === null ? <IconButton icon="turn" label="Turn" onPress={() => attempt({ ...item, turned: !item.turned })} /> : null}
             <IconButton icon="copy" label="Duplicate" onPress={() => duplicate(item)} />
@@ -153,6 +153,20 @@ function Editor({ design }: { design: Design }) {
               <Chip key={w} label={formatWidth(w, market)} on={w === item.width} onPress={() => w !== item.width && attempt({ ...item, width: w })} />
             ))}
           </View>
+          {ADJUST[item.kind] ? (
+            <View style={styles.fields}>
+              {(['depth', 'height'] as const).map((size) => {
+                const range = ADJUST[item.kind]?.[size]
+                return range ? <LengthField key={`${item.id}${size}`} label={size === 'depth' ? 'Depth' : 'Height'} value={specOf(market, item)[size]} market={market} style={{ flexGrow: 1, flexBasis: 130 }} onChange={(mm) => {
+                  if (mm < range[0] || mm > range[1]) return `Use ${formatLength(range[0], market)} to ${formatLength(range[1], market)}.`
+                  const next = { ...item, [size]: mm }
+                  const reason = problem(room, market, next, items)
+                  if (!reason) commit(items.map((i) => (i.id === item.id ? next : i)))
+                  return reason
+                }} /> : null
+              })}
+            </View>
+          ) : null}
           {slotOf(item.kind, market) ? <Group><Row icon="colours" name="Colour" value={decor(finish[slotOf(item.kind, market)!]).name} onPress={() => { setBoards(slotOf(item.kind, market)!); setTapped(null); editor.select(null); setTab('colours') }} /></Group> : null}
           <Body tone="soft" size={13}>Drag it on the drawing to move it, or tap a distance there to type it.</Body>
         </>
