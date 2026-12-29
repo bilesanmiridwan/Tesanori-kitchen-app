@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { catalogue } from './catalog'
-import { DECORS, decorPage, hingeFor, LIFTS, liftsFor, materials, presetFinish, PRESETS, slotDecors } from './materials'
+import { DECORS, decorPage, hingeFor, LIFTS, liftsFor, materials, presetFinish, PRESETS, slotDecors, type Slot } from './materials'
 import { backToFront, bestTurn, hit, planDrawing, quoteHtml, spaceDrawing, wallDrawing, wallsToShow } from './drawing'
 import { addItem, blocksDoor, carryItems, checks, dragItem, duplicateItem, footprint, gaps, islandGap, pack, problem, setGap, suggest, tapeOut, type Design, type Item } from './layout'
 import { contactErrors, quoteText, schedule } from './quote'
@@ -352,8 +352,15 @@ describe('materials', () => {
     for (const p of PRESETS) for (const slot of ['lower', 'upper', 'worktop', 'splashback'] as const) expect(slotDecors(slot).map((x) => x.code)).toContain(p[slot])
     expect(decorPage('H1113')).toBe('https://www.egger.com/en/furniture-interior-design/decors/H1113_10')
   })
+  it('only offers boards in the forms Egger makes them', () => {
+    const codes = (slot: Slot) => slotDecors(slot).map((x) => x.code)
+    expect(codes('worktop')).toHaveLength(8)
+    expect(codes('splashback')).toEqual(codes('worktop'))
+    expect(codes('lower')).not.toContain('F205')
+    expect(codes('upper')).toHaveLength(23)
+  })
   it('only offers lifts known to suit the wall cabinets', () => {
-    for (const market of MARKET) expect(liftsFor(market).map((l) => l.key)).toEqual(['doors', 'hf-top'])
+    for (const market of MARKET) expect(liftsFor(market).map((l) => l.key)).toEqual(['doors', 'hf-top', 'hs-top'])
     expect(LIFTS).toHaveLength(8)
   })
   it('counts fittings', () => {
@@ -399,6 +406,11 @@ describe('shared links', () => {
       expect(back.room.corners).toEqual(k.room.corners)
       expect(checks(back.room, back.market, back.items)).toEqual(checks(k.room, k.market, k.items))
     }
+  })
+  it('still open when they use a board no longer offered for that part', () => {
+    const k = kitchens[0]!
+    const finish = { ...k.finish, preset: null, splashback: 'U115', lower: 'F205' }
+    expect(fromCode(toCode({ ...k, finish }))!.finish).toEqual(finish)
   })
   it('leave out notes and refuse anything broken or made up', () => {
     const k = kitchens[0]!

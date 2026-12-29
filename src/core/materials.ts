@@ -4,7 +4,8 @@ import type { Market } from './units'
 
 /**
  * Boards and fittings the studio can order: Egger decors and Blum fittings, from its supplier's published range,
- * checked 27 December 2026. Recheck before relying on it, as ranges change.
+ * read 27 December 2026. Codes, textures and sizes were checked against Egger's Decorative Collection 26+ and Blum's
+ * 2024/2025 catalogue on 29 December 2026. What the supplier has in stock still needs confirming.
  */
 export interface Decor {
   code: string
@@ -51,8 +52,13 @@ export const decorPage = (code: string) => `https://www.egger.com/en/furniture-i
 
 export type Slot = 'lower' | 'upper' | 'worktop' | 'splashback'
 export const SLOTS: Record<Slot, string> = { lower: 'Lower cabinets', upper: 'Wall and tall', worktop: 'Worktop', splashback: 'Splashback' }
-/** Only the stone looks are offered as worktops. Which boards come as worktops still needs confirming with the supplier. */
-export const slotDecors = (slot: Slot) => (slot === 'worktop' ? DECORS.filter((x) => x.code === 'F800' || x.code === 'F205') : DECORS)
+/** Made by Egger as 38 mm postformed worktops in this same texture. Its 8 mm splashbacks come in the worktop decors. */
+const WORKTOPS = ['W980', 'H3303', 'H1303', 'H3133', 'H1313', 'H2033', 'F800', 'F205']
+/** Made as a worktop but not as a furniture board, so not offered for doors. */
+const WORKTOP_ONLY = ['F205']
+/** Egger worktops and splashbacks come in this length, in mm. A longer run needs a join. */
+export const WORKTOP_LENGTH = 4100
+export const slotDecors = (slot: Slot) => DECORS.filter((x) => (slot === 'worktop' || slot === 'splashback' ? WORKTOPS.includes(x.code) : !WORKTOP_ONLY.includes(x.code)))
 
 export type DrawerKey = 'tandem' | 'movento' | 'merivobox' | 'legrabox'
 export type HingeKey = 'clip-blumotion' | 'clip' | 'modul'
@@ -73,21 +79,21 @@ export const HINGES: Option<HingeKey>[] = [
   { key: 'clip', name: 'CLIP top', note: 'Without soft-close.' },
   { key: 'modul', name: 'MODUL', note: 'A simpler hinge. Ask us how it compares.' },
 ]
-/** `height` is the cabinet height range Blum or the supplier publishes, in mm. Null where none was found. */
-export const LIFTS: (Option<LiftKey> & { height: [number, number] | null })[] = [
+/** `height` is the cabinet height range in Blum's 2024/2025 catalogue, in mm. */
+export const LIFTS: (Option<LiftKey> & { height: [number, number] })[] = [
   { key: 'doors', name: 'Hinged doors', note: 'Doors that open to the side.', height: [0, 9999] },
-  { key: 'hf-top', name: 'AVENTOS HF top', note: 'The front folds in half as it lifts.', height: [480, 1040] },
+  { key: 'hf-top', name: 'AVENTOS HF top', note: 'The front folds in half as it lifts.', height: [480, 1200] },
   { key: 'hk-top', name: 'AVENTOS HK top', note: 'One front that lifts up.', height: [205, 600] },
-  { key: 'hk-s', name: 'AVENTOS HK-S', note: 'For small, light fronts.', height: [187, 600] },
+  { key: 'hk-s', name: 'AVENTOS HK-S', note: 'For small, light fronts.', height: [0, 600] },
   { key: 'hk-xs', name: 'AVENTOS HK-XS', note: 'For shallow cabinets.', height: [240, 600] },
-  { key: 'hki', name: 'AVENTOS HKi', note: 'Built into the cabinet side.', height: null },
-  { key: 'hl-top', name: 'AVENTOS HL top', note: 'The front rises straight up.', height: null },
-  { key: 'hs-top', name: 'AVENTOS HS top', note: 'The front swings up and over.', height: null },
+  { key: 'hki', name: 'AVENTOS HKi', note: 'Built into the cabinet side.', height: [0, 600] },
+  { key: 'hl-top', name: 'AVENTOS HL top', note: 'The front rises straight up.', height: [300, 580] },
+  { key: 'hs-top', name: 'AVENTOS HS top', note: 'One large front that swings up and over. Needs free space above.', height: [350, 800] },
 ]
 /** Lifts whose published height range covers this market's wall cabinets. */
 export const liftsFor = (market: Market) => {
   const height = catalogue(market).wall.height
-  return LIFTS.filter((l) => l.height && height >= l.height[0] && height <= l.height[1])
+  return LIFTS.filter((l) => height >= l.height[0] && height <= l.height[1])
 }
 /** Narrower wall cabinets keep a hinged door. */
 const LIFT_MIN_WIDTH = 600
@@ -109,7 +115,7 @@ export interface Preset extends Record<Slot, string> {
 /** Keys match those saved by earlier versions of the app. */
 export const PRESETS: Preset[] = [
   { key: 'forest-oak', name: 'Reed + Oak', mood: 'Soft green, natural oak and pale marble.', lower: 'U604', upper: 'H3303', worktop: 'F800', splashback: 'F800' },
-  { key: 'warm-minimal', name: 'Warm Minimal', mood: 'Beige and light oak, nothing on show.', lower: 'U115', upper: 'H3165', worktop: 'F800', splashback: 'U115' },
+  { key: 'warm-minimal', name: 'Warm Minimal', mood: 'Beige and light oak, nothing on show.', lower: 'U115', upper: 'H3165', worktop: 'F800', splashback: 'F800' },
   { key: 'clay-limewash', name: 'Clay + Walnut', mood: 'Earthy red with warm walnut.', lower: 'U335', upper: 'H3734', worktop: 'F800', splashback: 'F800' },
   { key: 'coastal-linen', name: 'Coastal Linen', mood: 'Misty blue, white and pale stone.', lower: 'U502', upper: 'W980', worktop: 'F800', splashback: 'F800' },
   { key: 'lagos-terrazzo', name: 'Stone + Grey Oak', mood: 'Dark stone, grey oak and cool grey.', lower: 'H1313', upper: 'U788', worktop: 'F205', splashback: 'F205' },
