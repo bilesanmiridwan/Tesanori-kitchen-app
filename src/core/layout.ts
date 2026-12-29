@@ -26,7 +26,7 @@ export interface Design {
   notes: string
   updated: string
   /** The value each material had when the person confirmed it. */
-  sure?: Partial<Record<keyof Finish, string>>
+  sure?: Partial<Record<Exclude<keyof Finish, 'made' | 'preset'>, string>>
   /** When a quote request was last opened in email or WhatsApp. */
   asked?: string
 }

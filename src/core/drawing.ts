@@ -1,6 +1,6 @@
 import { catalogue, type ItemKind } from './catalog'
 import { footprint, gaps, problem, type Item } from './layout'
-import { decor, type Finish, type Slot } from './materials'
+import { decor, SLOT_KEYS, type Finish, type Slot } from './materials'
 import { bounds, insideOutline, shapeRoom, wallName, walls, type Point, type Room } from './room'
 import { formatLength, formatWidth, type Market } from './units'
 
@@ -34,14 +34,14 @@ const SHEETS = {
 }
 
 function colours(f: Finish) {
-  const lower = decor(f.lower).color
-  return { lower, upper: decor(f.upper).color, worktop: decor(f.worktop).color, splashback: decor(f.splashback).color, handle: f.opening === 'push' ? null : luminance(lower) > 110 ? '#262622' : '#c9b27a' }
+  const boards = Object.fromEntries(SLOT_KEYS.map((s) => [s, decor(f[s]).color])) as Record<Slot, string>
+  return { ...boards, handle: (front: string) => (f.opening === 'push' ? null : luminance(front) > 110 ? '#262622' : '#c9b27a') }
 }
 
 /** The colour of a cabinet's front, and the choice that sets it. Steel appliances have none. */
 function bodyOf(kind: ItemKind, market: Market, palette: ReturnType<typeof colours>): { body: string; slot: Slot | null } {
   if (kind === 'fridge' || kind === 'hood' || (kind === 'hob' && market === 'US')) return { body: '#b9bcb6', slot: null }
-  const slot = kind === 'wall' || kind === 'larder' ? 'upper' : 'lower'
+  const slot = kind === 'wall' ? 'upper' : kind === 'larder' ? 'tall' : kind === 'island' ? 'island' : 'lower'
   return { body: palette[slot], slot }
 }
 
@@ -268,7 +268,7 @@ export function spaceDrawing(scene: Scene, turn: number, tilt: number): Drawing 
             face([[A, top - slab], [B, top - slab], [B, top], [A, top]], shade(palette.worktop, light), line, sw)
             tag('worktop')
           }
-          if (front) fronts(shapes, palette.handle, item, f.width, z, top - slab, (s, h) => project(at(s, f.depth), h), line)
+          if (front) fronts(shapes, palette.handle(body), item, f.width, z, top - slab, (s, h) => project(at(s, f.depth), h), line)
         }
         face([[at(0, 0), top], [at(f.width, 0), top], [at(f.width, f.depth), top], [at(0, f.depth), top]], slab ? palette.worktop : shade(body, 1.06), line, sw)
         if (slab || slot) tag(slab ? 'worktop' : slot!)
@@ -359,7 +359,7 @@ export function wallDrawing(scene: Scene, index: number, options: { sheet?: keyo
     const sw = chosen ? 16 : 5
     box(s0, s1, z, top - slab, body, line, sw, { id: item.id, slot: slot ?? undefined })
     if (slab) box(s0, s1, top - slab, top, palette.worktop, line, sw, { id: item.id, slot: 'worktop' })
-    fronts(shapes, palette.handle, item, item.width, z, top - slab, (s, h) => at(s0 + s, h), line)
+    fronts(shapes, palette.handle(body), item, item.width, z, top - slab, (s, h) => at(s0 + s, h), line)
   }
   // Cabinets on the next walls reach into the corners. Seen end on, they are outlines.
   for (const item of items) {

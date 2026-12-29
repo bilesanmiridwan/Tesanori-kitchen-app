@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { catalogue } from './catalog'
-import { DECORS, decorPage, hingeFor, LIFTS, liftsFor, materials, presetFinish, PRESETS, slotDecors, type Slot } from './materials'
+import { choice, decor, DECORS, decorPage, FAMILIES, familiesFor, familyLabel, fittings as fittingCodes, hingeFor, LIFTS, liftsFor, materials, pairs, presetFinish, PRESETS, search, shortList, SLOT_KEYS, slotDecors, sourceOf, upgradeFinish, withBoard, type Slot } from './materials'
 import { backToFront, bestTurn, hit, planDrawing, quoteHtml, spaceDrawing, wallDrawing, wallsToShow } from './drawing'
 import { addItem, blocksDoor, carryItems, checks, dragItem, duplicateItem, footprint, gaps, islandGap, pack, problem, setGap, suggest, tapeOut, type Design, type Item } from './layout'
 import { contactErrors, quoteText, schedule } from './quote'
@@ -347,17 +347,54 @@ describe('materials', () => {
   const fittings = (m: ReturnType<typeof need>) => Object.fromEntries(m.fittings.map((f) => [f.name, f.count]))
 
   it('holds a clean range, and palettes only use boards from it', () => {
-    expect(new Set(DECORS.map((x) => x.code)).size).toBe(24)
-    for (const x of DECORS) expect(x.color).toMatch(/^#[0-9a-f]{6}$/)
-    for (const p of PRESETS) for (const slot of ['lower', 'upper', 'worktop', 'splashback'] as const) expect(slotDecors(slot).map((x) => x.code)).toContain(p[slot])
-    expect(decorPage('H1113')).toBe('https://www.egger.com/en/furniture-interior-design/decors/H1113_10')
+    expect(DECORS).toHaveLength(333)
+    expect(new Set(DECORS.map((x) => x.id)).size).toBe(333)
+    expect(shortList()).toHaveLength(24)
+    for (const x of DECORS) {
+      expect(x.color).toMatch(/^#[0-9a-f]{6}$/)
+      expect(x.type).toBeDefined()
+      for (const f of x.families) expect(FAMILIES[f]).toBeDefined()
+    }
+    for (const p of PRESETS) for (const slot of SLOT_KEYS) expect(slotDecors(slot, false).map((x) => x.id)).toContain(p[slot])
+    for (const slot of SLOT_KEYS) for (const x of slotDecors(slot)) expect(sourceOf(slot, x.id)).toMatch(/^Egger .+, PDF p\. \d+$/)
+    expect([sourceOf('upper', 'H3303:ST10'), sourceOf('worktop', 'H3303:ST10')]).toEqual(['Egger Decorative Collection 26+, PDF p. 77', 'Egger Worktops 26+, PDF p. 12'])
+    expect(decorPage(decor('H1113:ST10'))).toBe('https://www.egger.com/en/furniture-interior-design/decors/H1113_10')
+    expect(decorPage(decor('U604:PM'))).toBeNull()
   })
   it('only offers boards in the forms Egger makes them', () => {
-    const codes = (slot: Slot) => slotDecors(slot).map((x) => x.code)
-    expect(codes('worktop')).toHaveLength(8)
-    expect(codes('splashback')).toEqual(codes('worktop'))
-    expect(codes('lower')).not.toContain('F205')
-    expect(codes('upper')).toHaveLength(23)
+    const ids = (slot: Slot, all?: boolean) => slotDecors(slot, all).map((x) => x.id)
+    expect([ids('worktop', false).length, ids('worktop').length, ids('splashback').length]).toEqual([8, 85, 85])
+    expect(ids('lower')).not.toContain('F205:ST9')
+    expect(ids('upper', false)).toHaveLength(23)
+    expect(familiesFor('worktop', 'H1180:ST37').map(familyLabel)).toEqual(['Feelwood square edged worktop, 38 mm'])
+  })
+  it('keeps texture and worktop model as separate choices', () => {
+    const f = withBoard(presetFinish('forest-oak'), 'worktop', 'F206:ST9')
+    expect(familiesFor('worktop', 'F206:ST9')).toEqual(['P', 'K'])
+    const thin = withBoard(f, 'worktop', 'F206:ST9', 'K')
+    expect([familyLabel(f.made.worktop), familyLabel(thin.made.worktop)]).toEqual(['Postforming worktop, 38 mm', 'Compact laminate worktop, black core, 12 mm'])
+    expect(choice(thin, 'worktop')).not.toBe(choice(f, 'worktop'))
+    expect(withBoard(f, 'lower', 'U604:PM', 'P').made.lower).toBe('n')
+  })
+  it('searches by every word', () => {
+    expect(search(DECORS, 'halifax natural').map((x) => x.id)).toContain('H1180:ST37')
+    expect(search(DECORS, 'u604 pm').map((x) => x.id)).toEqual(['U604:PM'])
+    expect(search(DECORS, 'zzz')).toEqual([])
+  })
+  it('only pairs boards that can be used in that place', () => {
+    for (const w of slotDecors('worktop')) for (const slot of ['lower', 'splashback'] as const) for (const x of pairs(withBoard(presetFinish('forest-oak'), 'worktop', w.id), slot)) expect(familiesFor(slot, x.id).length).toBeGreaterThan(0)
+    expect(pairs(presetFinish('lagos-terrazzo'), 'lower').map((x) => x.id)).toContain('U705:ST9')
+  })
+  it('brings older kitchens up to date', () => {
+    const { made: _, tall: __, island: ___, ...now } = presetFinish('forest-oak')
+    const old = { ...now, lower: 'U604', upper: 'H3303', worktop: 'F800', splashback: 'F800' }
+    expect(upgradeFinish(old)).toEqual(presetFinish('forest-oak'))
+    expect(upgradeFinish({ ...old, splashback: 'U115' })).toMatchObject({ splashback: 'U115:ST9', island: 'U604:ST9', tall: 'H3303:ST10' })
+  })
+  it('gives the studio a Blum code for each fitting', () => {
+    const design = (change: object) => ({ id: '1', name: '', market: 'NG' as const, room: shapeRoom('rectangle', 4000, 3000), items: [unit('drawers', 600), unit('wall', 600)], finish: { ...presetFinish('forest-oak'), ...change }, notes: '', updated: '' })
+    expect(fittingCodes(design({ lift: 'hs-top' })).map((f) => f.code?.[0])).toEqual(['DQD1XA', 'DQDELA', 'DQDZPC'])
+    expect(fittingCodes(design({ opening: 'push', drawers: 'legrabox' }))[0]).toEqual({ use: 'Drawers', name: 'LEGRABOX with TIP-ON', code: null })
   })
   it('only offers lifts known to suit the wall cabinets', () => {
     for (const market of MARKET) expect(liftsFor(market).map((l) => l.key)).toEqual(['doors', 'hf-top', 'hs-top'])
@@ -374,8 +411,8 @@ describe('materials', () => {
   })
   it('adds up front area', () => {
     const { boards } = need([unit('base', 1000), unit('wall', 1000)])
-    expect(boards.find((b) => b.use === 'Lower fronts')!.area).toBeCloseTo(0.72)
-    expect(boards.find((b) => b.use === 'Wall and tall fronts')).toMatchObject({ code: 'H3303', area: 0.72 })
+    expect(boards.find((b) => b.use === 'Base cabinet fronts')!.area).toBeCloseTo(0.72)
+    expect(boards.find((b) => b.use === 'Wall cabinet fronts')).toMatchObject({ id: 'H3303:ST10', area: 0.72 })
   })
 })
 
@@ -407,10 +444,13 @@ describe('shared links', () => {
       expect(checks(back.room, back.market, back.items)).toEqual(checks(k.room, k.market, k.items))
     }
   })
-  it('still open when they use a board no longer offered for that part', () => {
+  it('still open when they were made by an earlier version', () => {
     const k = kitchens[0]!
-    const finish = { ...k.finish, preset: null, splashback: 'U115', lower: 'F205' }
-    expect(fromCode(toCode({ ...k, finish }))!.finish).toEqual(finish)
+    const pack = (d: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(toCode(k).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))))
+    data[0] = 1
+    data[5] = ['F205', 'H3303', 'F800', 'U115', null, 'handles', 'tandem', 'clip-blumotion', 'doors']
+    expect(fromCode(pack(data))!.finish).toMatchObject({ lower: 'F205:ST9', island: 'F205:ST9', upper: 'H3303:ST10', tall: 'H3303:ST10', worktop: 'F800:ST9', splashback: 'U115:ST9' })
   })
   it('leave out notes and refuse anything broken or made up', () => {
     const k = kitchens[0]!
@@ -422,7 +462,7 @@ describe('shared links', () => {
       return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
     }
     expect(fromCode(bend(() => {}))).not.toBeNull()
-    for (const bad of ['', 'x', code.slice(0, -40), bend((d) => (d[0] = 2)), bend((d) => (d[4][0][0] = 'constructor')), bend((d) => (d[4][0][2] = 99)), bend((d) => (d[4][0][1] = 1e9)), bend((d) => (d[5][0] = 'X1')), bend((d) => (d[3][0] = [0, 0, 1, 1])), bend((d) => (d[3][2] = null))]) expect(fromCode(bad)).toBeNull()
+    for (const bad of ['', 'x', code.slice(0, -40), bend((d) => (d[0] = 3)), bend((d) => (d[4][0][0] = 'constructor')), bend((d) => (d[4][0][2] = 99)), bend((d) => (d[4][0][1] = 1e9)), bend((d) => (d[5][0][0][0] = 'X1')), bend((d) => (d[5][0][0][1] = 'constructor')), bend((d) => d[5][0].pop()), bend((d) => (d[3][0] = [0, 0, 1, 1])), bend((d) => (d[3][2] = null))]) expect(fromCode(bad)).toBeNull()
   })
 })
 
@@ -438,7 +478,7 @@ describe('tapping the 3D picture', () => {
         if (found?.slot) seen.add(found.slot)
         if (found?.id) expect(s.items.some((i) => i.id === found.id)).toBe(true)
       }
-    expect([...seen].sort()).toEqual(['lower', 'splashback', 'upper', 'worktop'])
+    expect([...seen].sort()).toEqual(['island', 'lower', 'splashback', 'upper', 'worktop'])
     expect(hit(picture, { x: picture.box.x - 500, y: picture.box.y - 500 })).toBeNull()
   })
 })
@@ -468,10 +508,10 @@ describe('wall drawings and progress', () => {
     expect(hit(wallDrawing(design, w), { x: base.offset + 100, y: -885 })).toEqual({ id: base.id, slot: 'worktop' })
   })
   it('opens a confirmed choice again when it is changed', () => {
-    const sure = Object.fromEntries(decisions(design).map((d) => [d.key, design.finish[d.key]]))
+    const sure = Object.fromEntries(decisions(design).map((d) => [d.key, choice(design.finish, d.key)]))
     const done = { ...design, sure }
     expect(steps(done).find((x) => x.key === 'materials')!.done).toBe(true)
-    const changed = { ...done, finish: { ...done.finish, lower: 'U999' } }
+    const changed = { ...done, finish: { ...done.finish, lower: 'U999:ST19' } }
     expect(decisions(changed).filter((d) => !d.sure).map((d) => d.key)).toEqual(['lower'])
   })
   it('asks for the walls of a finished kitchen before anything else', () => {
