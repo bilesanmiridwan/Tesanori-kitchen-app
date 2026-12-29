@@ -1,5 +1,5 @@
 import { catalogue, type ItemKind, type Spec } from './catalog'
-import { distanceToSegment, insideOutline, keepPlace, nextId, wallName, walls, type Point, type Room, type Wall } from './room'
+import { distanceToSegment, insideOutline, keepPlace, nextId, openingsOn, outline, overlaps, slab, wallName, walls, wallsInside, type Point, type Room, type Wall } from './room'
 import type { Finish } from './materials'
 import { formatLength, type Market } from './units'
 
@@ -79,26 +79,10 @@ function buildFootprint(room: Room, market: Market, item: Item): Footprint {
   }
 }
 
-/** Separating-axis overlap of two convex shapes, ignoring contact under 2 mm. */
-export function overlaps(a: Point[], b: Point[]) {
-  for (const shape of [a, b]) {
-    for (let i = 0; i < shape.length; i++) {
-      const p = shape[i]!
-      const q = shape[(i + 1) % shape.length]!
-      const length = Math.hypot(q.x - p.x, q.y - p.y)
-      const axis = { x: -(q.y - p.y) / length, y: (q.x - p.x) / length }
-      const span = (points: Point[]) => {
-        const values = points.map((c) => c.x * axis.x + c.y * axis.y)
-        return [Math.min(...values), Math.max(...values)] as const
-      }
-      const [a0, a1] = span(a)
-      const [b0, b1] = span(b)
-      if (Math.min(a1, b1) - Math.max(a0, b0) < 2) return false
-    }
-  }
-  return true
-}
 const levelsMeet = (a: Spec, b: Spec) => a.z < b.z + b.height && b.z < a.z + a.height
+
+/** The front face of each wall standing inside the room. */
+const insideWalls = (room: Room) => (wallsInside(room).length ? walls(room).filter((w, i) => w.partition && (i - room.corners.length) % 2 === 0) : [])
 
 /** Why an item cannot go where it is, or null when it fits. */
 export function problem(room: Room, market: Market, item: Item, others: Item[]): string | null {
@@ -107,8 +91,8 @@ export function problem(room: Room, market: Market, item: Item, others: Item[]):
     const wall = walls(room)[item.wall]
     if (!wall || wall.open) return 'There is no wall here.'
     if (item.offset < 0 || item.offset + item.width > wall.length + 1) return 'It runs past the end of the wall.'
-    for (const o of room.openings) {
-      if (o.wall !== item.wall || o.offset + o.width <= item.offset || item.offset + item.width <= o.offset) continue
+    for (const o of openingsOn(room, item.wall)) {
+      if (o.offset + o.width <= item.offset || item.offset + item.width <= o.offset) continue
       if (o.kind !== 'window') return `It blocks a ${o.kind === 'door' ? 'door' : 'doorway'}.`
       if (f.spec.z + f.spec.height > o.sill + 1 && f.spec.z < o.sill + o.height && f.spec.group !== 'Base') return 'It covers a window.'
     }
@@ -116,6 +100,7 @@ export function problem(room: Room, market: Market, item: Item, others: Item[]):
   if (f.spec.z + f.spec.height > room.height) return 'It is taller than the room.'
   const samples = f.corners.concat(f.corners.map((c, i) => ({ x: (c.x + f.corners[(i + 1) % 4]!.x) / 2, y: (c.y + f.corners[(i + 1) % 4]!.y) / 2 })))
   if (samples.some((p) => !insideOutline(room.corners, p))) return 'It does not fit inside the room.'
+  for (const w of insideWalls(room)) if (overlaps(f.corners, slab(w))) return `It runs into ${wallName(w.index, room)}.`
   for (const other of others) {
     if (other.id === item.id) continue
     const g = footprint(room, market, other)
@@ -128,13 +113,12 @@ export function problem(room: Room, market: Market, item: Item, others: Item[]):
 export function blocksDoor(room: Room, market: Market, item: Item) {
   const f = footprint(room, market, item)
   if (f.spec.group === 'Wall') return false
-  return room.openings.some((o) => {
+  return walls(room).some((w) => openingsOn(room, w.index).some((o) => {
     if (o.kind === 'window') return false
-    const w = walls(room)[o.wall]!
     const at = (s: number, t: number) => ({ x: w.a.x + w.d.x * s + w.n.x * t, y: w.a.y + w.d.y * s + w.n.y * t })
-    const reach = o.kind === 'door' ? o.width : 700
+    const reach = o.kind === 'door' && o.swing !== 'out' ? o.width : 700
     return overlaps(f.corners, [at(o.offset, 0), at(o.offset + o.width, 0), at(o.offset + o.width, reach), at(o.offset, reach)])
-  })
+  }))
 }
 const fits = (room: Room, market: Market, item: Item, others: Item[]) => !problem(room, market, item, others) && !blocksDoor(room, market, item)
 
@@ -153,7 +137,11 @@ function offsets(room: Room, market: Market, wall: Wall, width: number, items: I
       edges.push(Math.ceil(Math.max(...along)), Math.floor(Math.min(...along)) - width)
     }
   }
-  for (const o of room.openings) if (o.wall === wall.index) edges.push(o.offset + o.width, o.offset - width)
+  for (const w of insideWalls(room)) if (w.partition !== wall.partition) {
+    const along = slab(w).map((c) => (c.x - wall.a.x) * wall.d.x + (c.y - wall.a.y) * wall.d.y)
+    edges.push(Math.ceil(Math.max(...along)), Math.floor(Math.min(...along)) - width)
+  }
+  for (const o of openingsOn(room, wall.index)) edges.push(o.offset + o.width, o.offset - width)
   for (let at = 0; at <= wall.length - width; at += 100) edges.push(at)
   return [...new Set(edges.map(Math.round))].filter((e) => e >= 0 && e + width <= wall.length + 1).sort((a, b) => a - b)
 }
@@ -242,7 +230,7 @@ export function dragItem(room: Room, market: Market, items: Item[], item: Item, 
   const off = (w: Wall) => {
     const along = (to.x - w.a.x) * w.d.x + (to.y - w.a.y) * w.d.y
     const away = (to.x - w.a.x) * w.n.x + (to.y - w.a.y) * w.n.y
-    return Math.hypot(Math.max(0, -along, along - w.length), Math.max(0, Math.abs(away) - 300))
+    return Math.hypot(Math.max(0, -along, along - w.length), Math.max(0, Math.abs(away) - 300, w.partition ? -away : 0))
   }
   const host = walls(room).filter((w) => !w.open && w.length >= item.width).sort((a, b) => off(a) - off(b) || Number(b.index === item.wall) - Number(a.index === item.wall))[0]
   if (!host) return item
@@ -283,6 +271,8 @@ export interface Gap {
   size: number
   from: Point
   to: Point
+  /** What it is measured to. */
+  ref: string
 }
 
 /**
@@ -291,11 +281,12 @@ export interface Gap {
  */
 export function gaps(room: Room, market: Market, items: Item[], item: Item): Gap[] {
   const f = footprint(room, market, item)
-  const lines: [Point, Point][] = walls(room).filter((w) => !w.open && w.index !== item.wall).map((w) => [w.a, w.b])
+  const lines: [Point, Point, string][] = outline(room).filter((w) => !w.open && w.index !== item.wall).map((w) => [w.a, w.b, wallName(w.index, room)])
+  for (const w of insideWalls(room)) if (item.wall === null || walls(room)[item.wall]!.partition !== w.partition) slab(w).forEach((c, i, all) => lines.push([c, all[(i + 1) % 4]!, wallName(w.index, room)]))
   for (const other of items) {
     if (other.id === item.id) continue
     const g = footprint(room, market, other)
-    if (levelsMeet(f.spec, g.spec)) g.corners.forEach((c, i) => lines.push([c, g.corners[(i + 1) % 4]!]))
+    if (levelsMeet(f.spec, g.spec)) g.corners.forEach((c, i) => lines.push([c, g.corners[(i + 1) % 4]!, g.spec.name]))
   }
   const at = (s: number, t: number) => ({ x: f.origin.x + f.u.x * s + f.v.x * t, y: f.origin.y + f.u.y * s + f.v.y * t })
   const minus = (p: Point) => ({ x: -p.x, y: -p.y })
@@ -309,9 +300,9 @@ export function gaps(room: Room, market: Market, items: Item[], item: Item): Gap
     let best: Gap | null = null
     for (const k of [0.5, 0.02, 0.26, 0.74, 0.98]) {
       const from = start(k)
-      for (const [a, b] of lines) {
+      for (const [a, b, ref] of lines) {
         const size = ray(from, dir, a, b)
-        if (size !== null && (!best || size < best.size - 1)) best = { side, size: Math.round(size), from, to: { x: from.x + dir.x * size, y: from.y + dir.y * size } }
+        if (size !== null && (!best || size < best.size - 1)) best = { side, size: Math.round(size), from, to: { x: from.x + dir.x * size, y: from.y + dir.y * size }, ref }
       }
     }
     return best ? [best as Gap] : []
@@ -364,7 +355,7 @@ export interface TapeOut {
  * room, y up, centred on each box. `turn` is radians about the vertical axis, anticlockwise from above.
  */
 export function tapeOut(room: Room, market: Market, items: Item[]): TapeOut | null {
-  const wall = walls(room).filter((w) => !w.open).sort((a, b) => b.length - a.length)[0]
+  const wall = outline(room).filter((w) => !w.open).sort((a, b) => b.length - a.length)[0]
   if (!wall) return null
   const units = items.map((item) => {
     const f = footprint(room, market, item)
@@ -377,7 +368,7 @@ export function tapeOut(room: Room, market: Market, items: Item[]): TapeOut | nu
       width: f.width / 1000, height: f.spec.height / 1000, depth: f.depth / 1000, turn: Math.atan2(-uz, ux),
     }
   })
-  return { wall: wallName(wall.index), length: wall.length / 1000, units }
+  return { wall: wallName(wall.index, room), length: wall.length / 1000, units }
 }
 
 export interface Check {
@@ -393,7 +384,7 @@ export function checks(room: Room, market: Market, items: Item[]): Check[] {
   for (const item of items) {
     const reason = problem(room, market, item, items)
     if (reason) out.push({ level: 'fix', text: `${spec[item.kind].name}: ${reason}` })
-    else if (blocksDoor(room, market, item)) out.push({ level: 'advice', text: `${spec[item.kind].name}: it is in the way of a door that opens inwards.` })
+    else if (blocksDoor(room, market, item)) out.push({ level: 'advice', text: `${spec[item.kind].name}: it is in the way of a door or doorway.` })
   }
   const find = (kind: ItemKind) => items.find((i) => i.kind === kind)
   const missing = (['sink', 'hob', 'fridge'] as const).filter((k) => !find(k))
@@ -414,7 +405,7 @@ export function checks(room: Room, market: Market, items: Item[]): Check[] {
   if (tight < 1000) out.push({ level: 'advice', text: `The narrowest walkway is ${len(tight)}. Aim for at least ${len(1000)}.` })
   const hob = find('hob')
   if (hob && !find('hood')) out.push({ level: 'advice', text: 'Add a hood above the hob to clear steam and smoke.' })
-  if (hob?.wall != null && room.openings.some((o) => o.kind === 'window' && o.wall === hob.wall && o.offset < hob.offset + hob.width && hob.offset < o.offset + o.width))
+  if (hob?.wall != null && openingsOn(room, hob.wall).some((o) => o.kind === 'window' && o.offset < hob.offset + hob.width && hob.offset < o.offset + o.width))
     out.push({ level: 'advice', text: 'The hob is under a window. Move it if you can: curtains and draughts are a hazard.' })
   return out
 }
@@ -440,11 +431,11 @@ export function suggest(room: Room, market: Market): Item[] {
 
   const centre = (i: Item) => footprint(room, market, i).centre
   const gap = (a: Item, b: Item) => Math.hypot(centre(a).x - centre(b).x, centre(a).y - centre(b).y)
-  const underWindow = (i: Item) => room.openings.some((o) => o.kind === 'window' && o.wall === i.wall && o.offset < i.offset + i.width && i.offset < o.offset + o.width)
+  const underWindow = (i: Item) => openingsOn(room, i.wall!).some((o) => o.kind === 'window' && o.offset < i.offset + i.width && i.offset < o.offset + o.width)
   /** Distance to the nearest wall end or door: 0 is flush, and under 300 mm is too narrow to use. */
   const spare = (i: Item) => {
     const w = sides.find((s) => s.index === i.wall)!
-    const stops = [0, w.length, ...room.openings.filter((o) => o.wall === i.wall && o.kind !== 'window').flatMap((o) => [o.offset, o.offset + o.width])]
+    const stops = [0, w.length, ...openingsOn(room, i.wall!).filter((o) => o.kind !== 'window').flatMap((o) => [o.offset, o.offset + o.width])]
     return Math.min(...stops.map((s) => Math.min(Math.abs(i.offset - s), Math.abs(i.offset + i.width - s))))
   }
   const hobs = places('hob', spec.hob.widths[0]!, sides)

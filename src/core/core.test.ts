@@ -3,8 +3,9 @@ import { catalogue } from './catalog'
 import { choice, decor, DECORS, decorPage, FAMILIES, familiesFor, familyLabel, fittings as fittingCodes, hingeFor, LIFTS, liftsFor, materials, pairs, presetFinish, PRESETS, search, shortList, SLOT_KEYS, slotDecors, sourceOf, upgradeFinish, withBoard, type Slot } from './materials'
 import { backToFront, bestTurn, hit, planDrawing, quoteHtml, spaceDrawing, wallDrawing, wallsToShow } from './drawing'
 import { addItem, blocksDoor, carryItems, checks, dragItem, duplicateItem, footprint, gaps, islandGap, pack, problem, setGap, suggest, tapeOut, type Design, type Item } from './layout'
+import { find } from './edit'
 import { contactErrors, quoteText, schedule } from './quote'
-import { addOpening, areas, bounds, isValidOutline, moveWall, setWallLength, shapeRoom, updateOpening, walls } from './room'
+import { addOpening, areas, bounds, isValidOutline, moveWall, openingsOn, setWallLength, shapeRoom, updateOpening, walls } from './room'
 import { SAMPLE_SCAN } from './sample'
 import { roomFromScan, type RawScan } from './scan'
 import { decisions, steps } from './progress'
@@ -462,7 +463,7 @@ describe('shared links', () => {
       return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
     }
     expect(fromCode(bend(() => {}))).not.toBeNull()
-    for (const bad of ['', 'x', code.slice(0, -40), bend((d) => (d[0] = 3)), bend((d) => (d[4][0][0] = 'constructor')), bend((d) => (d[4][0][2] = 99)), bend((d) => (d[4][0][1] = 1e9)), bend((d) => (d[5][0][0][0] = 'X1')), bend((d) => (d[5][0][0][1] = 'constructor')), bend((d) => d[5][0].pop()), bend((d) => (d[3][0] = [0, 0, 1, 1])), bend((d) => (d[3][2] = null))]) expect(fromCode(bad)).toBeNull()
+    for (const bad of ['', 'x', code.slice(0, -40), bend((d) => (d[0] = 4)), bend((d) => (d[3][5] = [[0, 0, 9000, 9000, 100]])), bend((d) => (d[3][6] = [[0, 5]])), bend((d) => (d[4][0][0] = 'constructor')), bend((d) => (d[4][0][2] = 99)), bend((d) => (d[4][0][1] = 1e9)), bend((d) => (d[5][0][0][0] = 'X1')), bend((d) => (d[5][0][0][1] = 'constructor')), bend((d) => d[5][0].pop()), bend((d) => (d[3][0] = [0, 0, 1, 1])), bend((d) => (d[3][2] = null))]) expect(fromCode(bad)).toBeNull()
   })
 })
 
@@ -476,7 +477,7 @@ describe('tapping the 3D picture', () => {
       for (let y = picture.box.y; y < picture.box.y + picture.box.height; y += 60) {
         const found = hit(picture, { x, y })
         if (found?.slot) seen.add(found.slot)
-        if (found?.id) expect(s.items.some((i) => i.id === found.id)).toBe(true)
+        if (found?.id) expect(find(s, found.id)).not.toBeNull()
       }
     expect([...seen].sort()).toEqual(['island', 'lower', 'splashback', 'upper', 'worktop'])
     expect(hit(picture, { x: picture.box.x - 500, y: picture.box.y - 500 })).toBeNull()
@@ -491,7 +492,7 @@ describe('wall drawings and progress', () => {
       const { shapes, box } = wallDrawing({ room: k.room, items: k.items, market, finish: k.finish }, w)
       const length = walls(k.room)[w]!.length
       const drawn = shapes.flatMap((x) => (x.t === 'poly' && x.id ? [x] : []))
-      expect(new Set(drawn.map((x) => x.id))).toEqual(new Set(k.items.filter((i) => i.wall === w).map((i) => i.id)))
+      expect(new Set(drawn.map((x) => x.id))).toEqual(new Set([...k.items.filter((i) => i.wall === w), ...openingsOn(k.room, w)].map((i) => i.id)))
       for (const p of drawn.flatMap((x) => x.pts)) {
         expect(p.x).toBeGreaterThanOrEqual(-1)
         expect(p.x).toBeLessThanOrEqual(length + 1)

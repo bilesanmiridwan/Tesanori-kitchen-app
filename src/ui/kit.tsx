@@ -79,16 +79,22 @@ export function Field({ label, error, style, ...input }: TextInputProps & { labe
 }
 
 /** A length that is checked when the person leaves the field. `onChange` returns an error, or null when accepted. */
-export function LengthField({ label, value, market, onChange, style, allowZero }: { label: string; value: number; market: Market; allowZero?: boolean; onChange: (mm: number) => string | null; style?: StyleProp<ViewStyle> }) {
+export function LengthField({ label, value, market, onChange, onDone, style, allowZero, autoFocus }: { label: string; value: number; market: Market; allowZero?: boolean; autoFocus?: boolean; onDone?: () => void; onChange: (mm: number) => string | null; style?: StyleProp<ViewStyle> }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState<string>()
   const finish = () => {
-    if (draft === null) return
+    if (draft === null || draft === formatLength(value, market)) {
+      setDraft(null)
+      setError(undefined)
+      return onDone?.()
+    }
     const mm = allowZero && /^0+(\.0+)?\s*(mm|cm|m|″|"|in)?$/.test(draft.trim()) ? 0 : parseLength(draft, market)
     if (mm === null) return setError(market === 'NG' ? 'Type a length such as 3600.' : 'Type a length such as 12′ 6″.')
     const problem = mm === value ? null : onChange(mm)
     setError(problem ?? undefined)
-    if (!problem) setDraft(null)
+    if (problem) return
+    setDraft(null)
+    onDone?.()
   }
   return (
     <Field
@@ -99,6 +105,8 @@ export function LengthField({ label, value, market, onChange, style, allowZero }
       onChangeText={setDraft}
       onFocus={() => setDraft((d) => d ?? formatLength(value, market))}
       onBlur={finish}
+      autoFocus={autoFocus}
+      onKeyPress={(e) => { if (e.nativeEvent.key === 'Escape') onDone?.() }}
       onSubmitEditing={finish}
       returnKeyType="done"
       keyboardType={market === 'NG' ? 'numbers-and-punctuation' : 'default'}
